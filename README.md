@@ -112,13 +112,15 @@ Cuando termine, sigue con [Ajustes de Herd](#5-ajustes-de-herd-para-subir-archiv
 Es lo mismo que hace `instalar.bat`, por si prefieres hacerlo tú o algo falla. Ejecuta todo en PowerShell, dentro de la carpeta del proyecto.
 
 ```powershell
-# 1) Configuración
+# 1) Dependencias de PHP (crea la carpeta vendor, que necesita artisan)
+composer install
+
+# 2) Configuración
 copy .env.example .env
 notepad .env                # revisa DB_DATABASE, DB_USERNAME, DB_PASSWORD y APP_URL
 php artisan key:generate
 
-# 2) Dependencias de PHP y JavaScript, y compilar la interfaz
-composer install
+#    Dependencias de JavaScript y compilar la interfaz
 npm install
 npm run build
 

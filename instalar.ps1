@@ -159,7 +159,14 @@ if ($todo) {
         if ($BaseDatos -or $UsuarioBD -or $ClaveBD) { Aviso 'Las opciones de base de datos solo se aplican al crear el .env. Edita el .env a mano.' }
     }
     if (-not (LeerEnv 'APP_KEY')) {
-        Paso 'Generando APP_KEY' { php artisan key:generate --force } 'revisa que el .env se pueda escribir.'
+        # Igual que "php artisan key:generate" (base64 de 32 bytes al azar), pero sin
+        # necesitar vendor\, que todavía no existe en una copia recién clonada.
+        $bytes = New-Object byte[] 32
+        [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($bytes)
+        $clave = 'base64:' + [Convert]::ToBase64String($bytes)
+        $texto = [IO.File]::ReadAllText("$Raiz\.env") -replace '(?m)^APP_KEY=[^\r\n]*', "APP_KEY=$clave"
+        GuardarUtf8 "$Raiz\.env" $texto
+        if (LeerEnv 'APP_KEY') { Ok 'APP_KEY generada' } else { Detener 'generar APP_KEY' 'el .env no tiene la línea APP_KEY=. Cópialo otra vez desde .env.example.' }
     } else { Ok 'APP_KEY ya generada' }
 
     Titulo '3. MySQL'
