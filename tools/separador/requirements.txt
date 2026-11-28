@@ -1,0 +1,10 @@
+# Motor de separación de pistas de ACR Audio (Python 3.12).
+#
+# torch y torchaudio NO van aquí: se instalan ANTES desde el índice oficial de
+# PyTorch, con la variante adecuada (lo hace instalar.bat):
+#   con GPU NVIDIA:  pip install torch==2.11.0 torchaudio==2.11.0 --index-url https://download.pytorch.org/whl/cu128
+#   sin GPU:         pip install torch==2.11.0 torchaudio==2.11.0 --index-url https://download.pytorch.org/whl/cpu
+#
+# Con GPU se usa este archivo (onnxruntime-gpu). Sin GPU, requirements-cpu.txt.
+audio-separator[gpu]==0.48.0
+audioread==3.1.0

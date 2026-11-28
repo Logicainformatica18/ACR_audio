@@ -33,11 +33,11 @@ class RegistrationTest extends TestCase
 
     public function test_command_creates_user_with_generated_password(): void
     {
-        $this->artisan('usuario:crear', ['--nombre' => 'Admin', '--email' => 'admin@acr.test', '--generar' => true])
-            ->expectsOutputToContain('Usuario creado: admin@acr.test')
+        $this->artisan('usuario:crear', ['--nombre' => 'Ana', '--email' => 'ana@ejemplo.test', '--generar' => true])
+            ->expectsOutputToContain('Usuario creado: ana@ejemplo.test')
             ->assertSuccessful();
 
-        $user = User::where('email', 'admin@acr.test')->firstOrFail();
+        $user = User::where('email', 'ana@ejemplo.test')->firstOrFail();
         $this->assertNotNull($user->email_verified_at);
         $this->assertNotNull($user->preference);
     }

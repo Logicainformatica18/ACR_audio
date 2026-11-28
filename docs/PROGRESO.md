@@ -17,7 +17,7 @@
 
 ## Fase 1 — Usuario, base de datos y configuración ✅
 
-- Comando `php artisan usuario:crear` (opciones `--nombre`, `--email`, `--password` y `--generar`). Usuario `admin@acr.test` creado.
+- Comando `php artisan usuario:crear` (opciones `--nombre`, `--email`, `--password` y `--generar`). Se creó el usuario administrador (sus datos no están en el repositorio).
 - Registro público desactivado: rutas, controlador y página eliminados.
 - Migraciones y modelos de canciones, pistas, ajustes de pista, silencios programados y preferencias de usuario, con claves foráneas en cascada.
 - Disco `audio` con `AUDIO_STORAGE_PATH`. Variables `SEPARATOR_*` y `AUDIO_MAX_UPLOAD_MB` en `.env` y `.env.example`.

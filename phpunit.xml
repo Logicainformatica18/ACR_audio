@@ -33,8 +33,9 @@
         <!-- Segunda barrera: aunque un test no use Storage::fake, nunca apunta a los audios reales -->
         <env name="AUDIO_STORAGE_PATH" value="storage/framework/testing/audio-real-disk-guard"/>
         <!-- Los tests NUNCA ejecutan el audio-separator real -->
-        <env name="SEPARATOR_BIN" value=""/>
-        <env name="SEPARATOR_MODELS_DIR" value=""/>
+        <env name="SEPARATOR_BIN" value="tests/no-existe/audio-separator.exe"/>
+        <env name="SEPARATOR_MODELS_DIR" value="tests/no-existe/modelos"/>
+        <env name="SEPARATOR_AUTO_DOWNLOAD" value="false"/>
         <!-- ...ni el motor de acordes real (ruta que no existe) -->
         <env name="CHORDS_PYTHON" value="storage/framework/testing/no-existe/python.exe"/>
         <env name="CHORDS_MODEL" value="btc-large"/>

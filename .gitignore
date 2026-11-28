@@ -105,3 +105,10 @@ separador/**/.env
 /tools/youtube/.venv/
 /tools/youtube/**/__pycache__/
 /tools/youtube/**/*.py[cod]
+
+# ===== Motor de separación: tools/separador/ =====
+# Su entorno virtual y los modelos (se descargan solos la primera vez).
+/tools/separador/.venv/
+/tools/separador/modelos/
+/tools/separador/**/__pycache__/
+/tools/separador/**/*.py[cod]

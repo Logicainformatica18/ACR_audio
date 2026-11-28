@@ -5,10 +5,13 @@ namespace App\Services;
 use Symfony\Component\Process\Process;
 
 /**
- * Envoltorio de audio-separator.exe (motor externo, fuera del proyecto).
+ * Envoltorio de audio-separator.exe.
  *
- * Nunca descarga modelos: solo se permiten modelos cuyo archivo ya exista en
- * SEPARATOR_MODELS_DIR, para no modificar la carpeta del separador.
+ * Por defecto es el del proyecto (tools/separador), pero SEPARATOR_BIN y
+ * SEPARATOR_MODELS_DIR pueden apuntar a un separador instalado fuera.
+ * Los modelos se descargan solos la primera vez solo si la carpeta de modelos
+ * está dentro del proyecto (o SEPARATOR_AUTO_DOWNLOAD=true): una carpeta
+ * externa nunca se modifica.
  */
 class Separator
 {
@@ -25,40 +28,65 @@ class Separator
 
     public function binary(): ?string
     {
-        return config('audio.separator.bin');
+        return ChordEngine::resolve(config('audio.separator.bin'));
     }
 
     public function modelsDir(): ?string
     {
-        return config('audio.separator.models_dir');
+        return ChordEngine::resolve(config('audio.separator.models_dir'));
+    }
+
+    /** ¿Se puede descargar un modelo que falta en la carpeta de modelos? */
+    public function canDownload(): bool
+    {
+        $flag = config('audio.separator.auto_download');
+        if ($flag !== null && $flag !== '') {
+            return filter_var($flag, FILTER_VALIDATE_BOOLEAN);
+        }
+        $dir = $this->modelsDir();
+        $base = rtrim(str_replace(['/', '\\'], DIRECTORY_SEPARATOR, base_path()), DIRECTORY_SEPARATOR).DIRECTORY_SEPARATOR;
+
+        return $dir !== null && str_starts_with(strtolower($dir), strtolower($base));
+    }
+
+    public function isDownloaded(string $model): bool
+    {
+        $dir = $this->modelsDir();
+
+        return $dir !== null && is_file($dir.DIRECTORY_SEPARATOR.$model);
     }
 
     /**
-     * Modelos de config/audio.php que ya están descargados.
+     * Modelos que se pueden usar: los ya descargados y, si se permite descargar,
+     * también los demás de config/audio.php.
      *
      * @return array<string, string> archivo => descripción
      */
     public function availableModels(): array
     {
-        $dir = $this->modelsDir();
-        if (! $dir || ! is_dir($dir)) {
-            return [];
+        $models = [];
+        foreach (config('audio.models') as $file => $label) {
+            if ($this->isDownloaded($file)) {
+                $models[$file] = $label;
+            } elseif ($this->canDownload()) {
+                $models[$file] = $label.' · se descarga la primera vez';
+            }
         }
 
-        return array_filter(
-            config('audio.models'),
-            fn ($label, $file) => is_file($dir.DIRECTORY_SEPARATOR.$file),
-            ARRAY_FILTER_USE_BOTH,
-        );
+        return $models;
     }
 
     /** Devuelve null si todo está listo o un mensaje explicando qué falta. */
     public function problemWith(string $model): ?string
     {
         if (! $this->binary() || ! is_file($this->binary())) {
-            return 'No se encuentra audio-separator. Revisa SEPARATOR_BIN en el .env.';
+            return 'No se encuentra audio-separator. Ejecuta instalar.bat o revisa SEPARATOR_BIN en el .env.';
         }
-        if (! $this->modelsDir() || ! is_dir($this->modelsDir())) {
+        $dir = $this->modelsDir();
+        if ($dir && ! is_dir($dir) && $this->canDownload()) {
+            @mkdir($dir, 0775, true);
+        }
+        if (! $dir || ! is_dir($dir)) {
             return 'No se encuentra la carpeta de modelos. Revisa SEPARATOR_MODELS_DIR en el .env.';
         }
         if (! array_key_exists($model, $this->availableModels())) {

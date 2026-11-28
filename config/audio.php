@@ -18,10 +18,15 @@ return [
     'max_upload_mb' => (int) env('AUDIO_MAX_UPLOAD_MB', 250),
     'allowed_extensions' => ['mp3', 'wav', 'flac', 'm4a', 'ogg'],
 
-    // Motor de separación (audio-separator)
+    // Motor de separación (audio-separator). Vacías = las del proyecto
+    // (tools/separador, que crea instalar.bat). Admiten rutas absolutas, por
+    // ejemplo un separador instalado fuera del proyecto, o relativas al proyecto.
     'separator' => [
-        'bin' => env('SEPARATOR_BIN'),
-        'models_dir' => env('SEPARATOR_MODELS_DIR'),
+        'bin' => env('SEPARATOR_BIN') ?: 'tools/separador/.venv/Scripts/audio-separator.exe',
+        'models_dir' => env('SEPARATOR_MODELS_DIR') ?: 'tools/separador/modelos',
+        // Descargar el modelo la primera vez que se usa. Vacío = solo si la carpeta
+        // de modelos está dentro del proyecto (nunca se escribe en una carpeta externa).
+        'auto_download' => env('SEPARATOR_AUTO_DOWNLOAD'),
         'model' => env('SEPARATOR_MODEL', 'htdemucs_6s.yaml'),
         'output_format' => env('SEPARATOR_OUTPUT_FORMAT', 'FLAC'),
         // Segundos máximos por canción antes de cancelar el proceso.
