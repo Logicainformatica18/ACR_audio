@@ -98,7 +98,21 @@ GET /songs, /songs/status, /songs/{id}/chords       ─┴─► QueueWatchdog::
     2. status = failed + mensaje claro; borra work/ (reintentando unos segundos)
     3. libera el bloqueo WithoutOverlapping (audio-separator / chord-engine)
     4. quita de la tabla jobs el trabajo de esa canción
+  divisiones de guitarra "processing" sin latido (caché guitar-beat:{id}) desde hace 90 s:
+    lo mismo con guitar_pid y la carpeta guitarras/ (la guitarra entera se queda)
 ```
+
+### Recuperación al arrancar (`QueueRecovery`, `php artisan audio:recuperar`)
+
+`iniciar.bat` la ejecuta antes de cada `queue:work`, y tiene un candado para que las tres ventanas no la hagan a la vez. Reanuda **una vez** (lo recuerda 6 h en la caché `recovery:{paso}:{id}`):
+
+- separación, guitarra, acordes o descarga «processing» sin latido, o «failed» con el mensaje de interrupción del vigilante (últimas 24 h) → mata el proceso, borra lo hecho a medias y vuelve a encolar;
+- «pending» sin trabajo en `jobs`, o con uno reservado hace más de 60 s (worker muerto) → vuelve a encolar;
+- canción separada con la división pedida (`guitar_split`) que nunca se encoló, y acordes `waiting` con la separación terminada → los lanza.
+
+La segunda interrupción, o si falta el original o la guitarra entera, deja un error claro con Reintentar.
+
+Los workers comparan además la huella del código (`WorkerCodeVersion`) entre trabajo y trabajo. Si cambió, piden el reinicio (`illuminate:queue:restart`) y `iniciar.bat` los vuelve a abrir en 5 s con el código nuevo. Cada ventana desactiva su modo de edición rápida con `tools/consola-sin-edicion-rapida.ps1`.
 
 Dentro del job, un bucle cada 0,25 s lee la salida, escribe el latido, mira si la canción se canceló (detiene el proceso y limpia) y si lleva `SEPARATOR_STALL_TIMEOUT` s (180) sin salida nueva (colgado: lo detiene y marca Error).
 
@@ -352,8 +366,8 @@ Servidor (MixExportController@store, policy de la canción)
 
 ## Tests
 
-- `php artisan test`: 144 tests. Usan SQLite en memoria, un disco `audio` falso (`Storage::fake` en `tests/TestCase.php`), cola `sync` con `SEPARATOR_BIN` en una ruta inexistente y `SEPARATOR_AUTO_DOWNLOAD=false`, `CHORDS_PYTHON` apuntando a una ruta inexistente y `withoutVite()`.
-- El job de acordes se prueba con un **motor falso en PHP** (`tests/Fixtures/fake_chords_*.php`) que imprime los mismos eventos JSON. La guitarra solista / rítmica, con `tests/Fixtures/fake_guitars.php` (escribe las dos pistas o falla si la entrada contiene «FALLA»).
+- `php artisan test`: 162 tests. Usan SQLite en memoria, un disco `audio` falso (`Storage::fake` en `tests/TestCase.php`), cola `sync` con `SEPARATOR_BIN` en una ruta inexistente y `SEPARATOR_AUTO_DOWNLOAD=false`, `CHORDS_PYTHON` apuntando a una ruta inexistente y `withoutVite()`.
+- El job de acordes se prueba con un **motor falso en PHP** (`tests/Fixtures/fake_chords_*.php`) que imprime los mismos eventos JSON. La guitarra solista / rítmica, con `tests/Fixtures/fake_guitars.php` (escribe las dos pistas o falla si la entrada contiene «FALLA»; «COLGADO» se queda quieto y «MUCHA_SALIDA» escribe 16 MB). `fake_separator_hang.php` y `fake_separator_flood.php` (24 MB por las dos salidas) prueban los cuelgues y las tuberías (`HungJobsTest`); `QueueRecoveryTest` prueba la recuperación.
 - `npm run test:js`: 30 tests de vitest. `export.test.ts`: qué entra en la mezcla exportada, volúmenes, silencios, nombres, anti-saturación, el WAV y cuándo actúa el limitador. `limiter.test.ts`: deslizador de refuerzo, compresor, pico real (casos 15-19 de EBU Tech 3341) y limitador.
 - Python (con el Python del separador): `python -m unittest discover -s tools/separador/tests`. 27 tests: los modelos de guitarra cargan completos con la audio-separator instalada (se saltan si no están descargados) y la sonoridad, el pico real y el limitador contra las señales de EBU Tech 3341. Si pyloudnorm está instalado, compara también con él.
 - **Nunca** tocan la base `audio`, los archivos reales, el audio-separator ni el motor de acordes real.

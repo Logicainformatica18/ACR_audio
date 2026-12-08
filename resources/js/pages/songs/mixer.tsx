@@ -8,6 +8,7 @@ import { GuitarSplit, type GuitarInfo } from '@/components/mixer/guitar-split';
 import { MixesPanel, type MixExportFile, type MixSettings, type SavedMix } from '@/components/mixer/mixes-panel';
 import { TrackLane } from '@/components/mixer/track-lane';
 import { Button } from '@/components/ui/button';
+import { useSeparationWatch, type SeparationLive } from '@/hooks/use-separation-watch';
 import AppLayout from '@/layouts/app-layout';
 import {
     chordIndexAt,
@@ -153,6 +154,8 @@ export default function Mixer({
 
     // ----- Acordes -----
     const { chords, analysis, editChord, reanalyze, cancel: cancelChords, pendingSince } = useChords(song.id, initialChords, initialAnalysis);
+    // La separación se vigila en vivo: al terminar se recarga sola (antes había que recargar a mano).
+    const separation = useSeparationWatch(song.id, song.status);
 
     /** Detecta acordes sin pedir confirmación (no hay nada que reemplazar). */
     const detectChords = async (ok = 'Detectando acordes. Aparecerán a medida que se detecten.') => {
@@ -523,7 +526,7 @@ export default function Mixer({
         try {
             await axios.post(route('songs.separate', song.id), {}, { headers: { Accept: 'application/json' } });
             router.reload({ only: ['song'] });
-            setMessage('Separación en cola. Las pistas aparecerán aquí cuando termine (recarga la página).');
+            setMessage('Separación en cola. Las pistas aparecerán aquí solas cuando termine.');
         } catch (e) {
             setMessage((e as AxiosError<{ message?: string }>).response?.data?.message ?? 'No se pudo poner en cola la separación.');
         } finally {
@@ -789,7 +792,7 @@ export default function Mixer({
                         {message}
                     </p>
 
-                    <SeparationNotice status={song.status} busy={separating} onSeparate={requestSeparation} />
+                    <SeparationNotice live={separation} busy={separating} onSeparate={requestSeparation} />
 
                     {song.status === 'ready' && <GuitarSplit songId={song.id} info={guitar} />}
 
@@ -1201,16 +1204,20 @@ function ChordInfo({
 }
 
 /** Aviso sobre la separación: no separada, separándose, o con error / cancelada. */
-function SeparationNotice({ status, busy, onSeparate }: { status: Song['status']; busy: boolean; onSeparate: () => void }) {
+function SeparationNotice({ live, busy, onSeparate }: { live: SeparationLive; busy: boolean; onSeparate: () => void }) {
+    const { status, progress, queuePosition } = live;
     if (status === 'ready') return null;
     const box = 'bg-card flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-2 text-sm';
     if (status === 'pending' || status === 'processing') {
+        const detail =
+            status === 'pending'
+                ? `En cola para separar${queuePosition ? ` (puesto ${queuePosition})` : ''}.`
+                : `Separando las pistas…${progress != null ? ` ${progress} %.` : ''}`;
         return (
-            <div className={box} role="status">
+            <div className={box} role="status" aria-live="polite">
                 <span className="text-muted-foreground flex items-center gap-2">
-                    <LoaderCircle className="size-4 animate-spin" />
-                    {status === 'pending' ? 'En cola para separar.' : 'Separando las pistas…'} Mientras tanto suena el original; recarga cuando
-                    termine.
+                    <LoaderCircle className="size-4 shrink-0 animate-spin" />
+                    {detail} Mientras tanto suena el original; las pistas se cargan solas al terminar.
                 </span>
             </div>
         );

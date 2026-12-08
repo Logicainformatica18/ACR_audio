@@ -14,7 +14,9 @@ Cómo se usa la aplicación una vez instalada. Para instalarla y arrancarla, mir
    - Con el teclado: **Enter** elige la opción resaltada y **Esc** cancela la subida.
 4. Cada fila muestra dos etiquetas: la separación (**Separada**, **Original**, **En cola para separar**, **Separando 45 %**…) y los acordes (**Acordes · B menor**, **Acordes tras separar**, **Acordes 40 %**…). Si aparece **Error**, pulsa **Ver log** para ver el motivo o **Reintentar** para volver a intentarlo.
    - Mientras una canción está **En cola** o **Procesando** puedes pulsar **Cancelar**: se detiene la separación de verdad y se borra lo que llevaba hecho. Queda como **Cancelada**, y luego puedes **Reintentar** o borrarla.
-   - Si una separación se cuelga (más de 3 minutos sin avanzar) o se cierra la ventana de `iniciar.bat` a mitad, la canción pasa sola a **Error** en menos de un minuto y la cola sigue con la siguiente.
+   - Si una separación o una división de guitarra se cuelga (unos minutos sin avanzar), se detiene sola y pasa a **Error** con **Reintentar**. La cola sigue con la siguiente; no hace falta cerrar ninguna ventana.
+   - Si se cierran las ventanas de `iniciar.bat` a mitad de un trabajo, al volver a abrirlas se **reanuda solo** lo que faltaba (separación, guitarra, acordes o descarga). Si vuelve a cortarse, queda en **Error** con **Reintentar**.
+   - El mezclador también muestra el avance («En cola (puesto N)», «Separando las pistas… 45 %») y **carga las pistas solo** al terminar.
 5. Si una canción se queda mucho rato "En cola", comprueba que la ventana de `iniciar.bat` está abierta.
 6. Pulsa **Abrir mezclador** (cualquier canción se puede abrir). Si no está separada, verás una sola pista, **Original**, y un botón **Separar pistas**. Si está separada, verás sus pistas, y con **Mostrar la pista original para comparar** aparece también la Original. Las pistas se cargan solas y luego puedes:
    - **▶** reproducir o pausar (o la barra espaciadora), y **⏮** volver al inicio.

@@ -172,7 +172,10 @@ class SongController extends Controller
         // Detecta trabajos con el worker muerto aunque las ventanas estén cerradas.
         QueueWatchdog::checkThrottled(5);
 
-        $songs = Song::ownedBy($user)->withCount('tracks')->orderBy('id')->get();
+        // ?id=N: solo esa canción (el mezclador vigila la suya).
+        $songs = Song::ownedBy($user)->withCount('tracks')
+            ->when($request->integer('id') > 0, fn ($q) => $q->whereKey($request->integer('id')))
+            ->orderBy('id')->get();
 
         // Canciones de todos los usuarios que esperan turno (la cola es una sola).
         $queue = Song::where('status', Song::STATUS_PENDING)->orderBy('queued_at')->orderBy('id')->pluck('id')->all();

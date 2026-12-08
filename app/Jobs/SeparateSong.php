@@ -308,6 +308,9 @@ class SeparateSong implements ShouldQueue
             usleep(250_000);
         }
         $log .= $process->getIncrementalOutput().$process->getIncrementalErrorOutput();
+        if (strlen($log) > 500_000) {
+            $log = substr($log, -400_000); // lo último que escribió al terminar puede ser enorme
+        }
         Song::whereKey($song->id)->update(['process_pid' => null]);
 
         // Cancelada justo cuando el proceso terminaba.

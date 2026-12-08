@@ -481,6 +481,25 @@ Y un cuarto fallo, encontrado al probar: **el bucle de `iniciar.bat` nunca reini
 - **`failed_jobs`:** la única fila es una separación del 27/11 a las 02:15 de la canción con id 14. Falló al **borrar su carpeta temporal `1/14/work`**: Windows la tenía bloqueada (`UnableToDeleteDirectory`). Es el incidente del 27/11 y ya está corregido: ahora se borra con `QueueWatchdog::deleteDirectory`, que reintenta unos segundos y nunca lanza ese error. **No se puede reintentar:** esa canción se borró después (no está en la papelera ni quedan archivos, pistas o acordes). La fila **sigue en la tabla**; se puede quitar con `php artisan queue:forget e041728f-f0ca-45cc-a8fa-44619f9a32a8`.
 - **Limitador exacto con AudioWorklet:** no se hizo. La app se abre en `http://acr_audio.test`, que no es un contexto seguro (sí lo serían `http://localhost` o `https://`), así que queda el compresor del navegador (V8).
 
+## Trabajos «colgados»: diagnóstico y recuperación ✅
+
+- **Causa del «se queda en Separando las pistas»:** el mezclador no consultaba el estado y había que recargarlo; al cerrar las ventanas para «desbloquearlo» se cortaba la división de la guitarra. Datos en DECISIONES H1–H10.
+  - «The crush of love» (#46): separada en 25 s, acordes listos a las 22:48:53, ventanas reabiertas a las 22:49:51 y guitarra hecha a las 22:51:25.
+  - «Nirvana – Breed» era la #45 y ya está borrada (sin fila ni carpeta).
+  - `laravel.log` vacío desde el 28/11 y ningún proceso huérfano.
+- **Cambios:**
+  - el mezclador se actualiza solo (posición en la cola, % y recarga al terminar);
+  - el vigilante mata las divisiones de guitarra sin latido;
+  - `php artisan audio:recuperar` al arrancar cada worker;
+  - edición rápida desactivada en las tres ventanas;
+  - los workers se reinician solos si cambia el código;
+  - el log se limita también al terminar el proceso.
+- **Tests:** 18 nuevos, **162 PHP** en total.
+  - `HungJobsTest` (6): separación y guitarra colgadas, que se matan de verdad (se comprueba el PID); vigilante de la guitarra con un Python real; separación y guitarra con 24 y 16 MB de salida por las dos salidas a la vez.
+  - `QueueRecoveryTest` (12): reanudar una vez y después error claro, trabajos vivos intactos, trabajos reservados por un worker muerto, guitarra nunca encolada, acordes, descargas, la orden, el estado de una sola canción y el reinicio por código nuevo.
+- **Edición rápida comprobada** en una consola clásica (conhost) con una copia de `iniciar.bat`: el worker arranca con QuickEdit desactivado.
+- `php artisan audio:recuperar` en la base real: «ninguno» (no había nada a medias).
+
 ## Problemas conocidos / pendientes
 
 - **Volumen:**
@@ -500,7 +519,7 @@ Y un cuarto fallo, encontrado al probar: **el bucle de `iniciar.bat` nunca reini
 - **El primer análisis de acordes tras encender el PC es lento**: Windows tiene que leer torch (unos 3 GB) del disco. Se midieron 34 s en una canción que después tarda 6 s.
 - **No hay sugerencias de escalas** (nunca se implementaron).
 
-- **No cierres las ventanas de `iniciar.bat` mientras se separa una canción.** Si se cierran, ahora la canción pasa sola a Error en unos 30–40 s y la cola sigue, pero esa separación se pierde y hay que reintentarla.
+- **Cerrar las ventanas de `iniciar.bat` a mitad de un trabajo** ya no deja nada a medias. El vigilante lo marca en 30–90 s y, al volver a abrirlas, `audio:recuperar` lo reanuda una vez. Aun así se pierde lo que llevaba hecho ese paso.
 - Al subir un duplicado, la consola del navegador muestra "409 (Conflict)": es la respuesta esperada del aviso, no un error.
 
 - **Acordes que aparecen "progresivamente": en la práctica, casi de golpe.** El motor sí los entrega por bloques y Laravel los guarda uno a uno. Pero el análisis en la GPU dura unos 3 s, después de 3–4 s de arranque de Python, y la página consulta cada 2 s. Por eso se ven 1 o 2 estados intermedios ("Analizando… 8 %" y luego casi todos los acordes) y no un goteo lento.
@@ -513,7 +532,7 @@ Y un cuarto fallo, encontrado al probar: **el bucle de `iniciar.bat` nunca reini
 - **La separación tarda unos 4 s más** que antes, por el cálculo de las ondas (unos 0,6 s por pista).
 
 - **Avisos de onnxruntime en el log** (`Failed to load cublas64_13.dll`, "onnxruntime-gpu is built with CUDA 13.x"): vienen del entorno de audio-separator. No afectan, porque `htdemucs_6s` usa PyTorch con CUDA 12.8, que funciona. Solo importarían con modelos ONNX (MDX). No se toca porque está en la carpeta `separador`.
-- **Tras actualizar el código** hay que cerrar **las dos ventanas** y volver a abrir `iniciar.bat`: cada worker carga el código al arrancar.
+- **Tras actualizar el código PHP** los workers se reinician solos (H8). Si cambia `iniciar.bat`, hay que cerrar las tres ventanas y volver a abrirlo: `cmd.exe` lee el `.bat` mientras lo ejecuta.
 - **En esta PC solo hay un modelo disponible** (`htdemucs_6s.yaml`), porque `SEPARATOR_MODELS_DIR` apunta a la carpeta `separador` original y es el único descargado ahí. La app nunca escribe en una carpeta externa. Para usar otro (`htdemucs_ft.yaml`, `htdemucs.yaml`), descárgalo tú con audio-separator en esa carpeta y aparecerá solo en Preferencias. En una instalación nueva (`tools/separador`) los modelos se descargan solos la primera vez (decisión I3).
 - **Servidor de desarrollo de Vite (`npm run dev`):** para uso diario no hace falta, basta con `npm run build`. Mientras existe el archivo `public/hot`, la web carga su código desde ese servidor. Si el servidor está cerrado o colgado, la web sale en blanco o el login se queda cargando: borra `public/hot` (ver el incidente del 28/11/2026).
 - **Memoria del mezclador:** Web Audio guarda las pistas decodificadas en la RAM del navegador. Son unos 90 MB por pista para una canción de 4–5 minutos, así que unos 550 MB para 6 pistas. Con canciones muy largas (más de 20 minutos) el navegador podría quedarse sin memoria. Pasaba igual con el `mezclador.html` original.

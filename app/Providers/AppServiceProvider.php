@@ -3,6 +3,7 @@
 namespace App\Providers;
 
 use App\Services\QueueWatchdog;
+use App\Services\WorkerCodeVersion;
 use Illuminate\Auth\Notifications\ResetPassword;
 use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Support\Facades\Queue;
@@ -22,6 +23,12 @@ class AppServiceProvider extends ServiceProvider
         Queue::looping(function () {
             try {
                 QueueWatchdog::checkThrottled(10);
+            } catch (\Throwable $e) {
+                report($e);
+            }
+            // Si el código PHP cambió, todos los workers se reinician con el nuevo.
+            try {
+                WorkerCodeVersion::check(10);
             } catch (\Throwable $e) {
                 report($e);
             }

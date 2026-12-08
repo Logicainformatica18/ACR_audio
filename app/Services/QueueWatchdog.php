@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Jobs\AnalyzeChords;
 use App\Jobs\DownloadYoutube;
 use App\Jobs\SeparateSong;
+use App\Jobs\SplitGuitars;
 use App\Models\Song;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
@@ -35,6 +36,21 @@ class QueueWatchdog
 
     public const CHORDS_LOCK = 'chord-engine';
 
+    /** Segundos sin latido para dar por muerta una división de guitarra (como Song::guitarsInterrupted). */
+    public const GUITAR_STALE_AFTER = 90;
+
+    /** Un trabajo reservado hace más que esto cuya canción sigue "en cola": su worker murió. */
+    public const DEAD_RESERVATION_AFTER = 60;
+
+    // Errores que pone el vigilante (QueueRecovery los reconoce para reanudar ese paso).
+    public const SEPARATION_INTERRUPTED = 'La separación se interrumpió: el proceso dejó de responder (¿se cerró la ventana «1 SEPARACION» de iniciar.bat?). Pulsa Reintentar.';
+
+    public const CHORDS_INTERRUPTED = 'El análisis se interrumpió: el proceso dejó de responder (¿se cerró la ventana «2 ACORDES»?). Pulsa «Volver a analizar».';
+
+    public const DOWNLOAD_INTERRUPTED = 'La descarga se interrumpió: el proceso dejó de responder (¿se cerró la ventana «3 DESCARGAS» de iniciar.bat?). Pulsa Reintentar.';
+
+    public const GUITAR_INTERRUPTED = 'La división de la guitarra se interrumpió: el proceso dejó de responder (¿se cerró la ventana «1 SEPARACION» de iniciar.bat?). Pulsa Reintentar.';
+
     /** Revisa todo, como mucho una vez cada $every segundos. */
     public static function checkThrottled(int $every = 10): void
     {
@@ -55,8 +71,7 @@ class QueueWatchdog
             ->get();
         foreach ($deadSeparations as $song) {
             Log::warning("Vigilante: la separación de la canción {$song->id} dejó de responder; se marca como error.");
-            self::abortSeparation($song, Song::STATUS_FAILED,
-                'La separación se interrumpió: el proceso dejó de responder (¿se cerró la ventana «1 SEPARACION» de iniciar.bat?). Pulsa Reintentar.');
+            self::abortSeparation($song, Song::STATUS_FAILED, self::SEPARATION_INTERRUPTED);
         }
 
         $deadChords = Song::where('chords_status', Song::STATUS_PROCESSING)
@@ -68,13 +83,88 @@ class QueueWatchdog
             ->get();
         foreach ($deadDownloads as $song) {
             Log::warning("Vigilante: la descarga de la canción {$song->id} dejó de responder; se marca como error.");
-            self::abortDownload($song, 'La descarga se interrumpió: el proceso dejó de responder (¿se cerró la ventana «3 DESCARGAS» de iniciar.bat?). Pulsa Reintentar.');
+            self::abortDownload($song, self::DOWNLOAD_INTERRUPTED);
         }
 
         foreach ($deadChords as $song) {
             Log::warning("Vigilante: el análisis de acordes de la canción {$song->id} dejó de responder; se marca como error.");
-            self::abortChords($song, 'El análisis se interrumpió: el proceso dejó de responder (¿se cerró la ventana «2 ACORDES»?). Pulsa «Volver a analizar».');
+            self::abortChords($song, self::CHORDS_INTERRUPTED);
         }
+
+        // División de la guitarra: su latido va en la caché (SplitGuitars::beatKey).
+        foreach (Song::where('guitar_status', Song::STATUS_PROCESSING)->get() as $song) {
+            if ($song->guitarsInterrupted()) {
+                Log::warning("Vigilante: la división de la guitarra de la canción {$song->id} dejó de responder; se marca como error.");
+                self::abortGuitars($song, self::GUITAR_INTERRUPTED);
+            }
+        }
+    }
+
+    /**
+     * Detiene una división de guitarra muerta o colgada (mata el proceso de
+     * Python si sigue vivo), borra lo hecho a medias y la deja con error y el
+     * botón Reintentar. La canción conserva su guitarra entera.
+     */
+    public static function abortGuitars(Song $song, string $error, string $status = Song::STATUS_FAILED): void
+    {
+        if ($song->guitar_pid) {
+            self::killTree($song->guitar_pid, self::pathNeedle($song));
+        }
+        self::deleteDirectory($song->directory().'/guitarras');
+        Song::whereKey($song->id)->update(['guitar_status' => $status, 'guitar_error' => $error, 'guitar_pid' => null]);
+        Cache::forget(SplitGuitars::progressKey($song->id));
+        Cache::forget(SplitGuitars::beatKey($song->id));
+        self::forgetJobs(SplitGuitars::class, $song->id);
+        if (! self::gpuJobAlive()) {
+            self::releaseLock(self::SEPARATION_LOCK);
+        }
+    }
+
+    /** ¿Hay una separación o una división de guitarra latiendo ahora mismo? (comparten la GPU) */
+    public static function gpuJobAlive(): bool
+    {
+        $limit = now()->subSeconds(self::STALE_AFTER);
+        if (Song::where('status', Song::STATUS_PROCESSING)->where('heartbeat_at', '>=', $limit)->exists()) {
+            return true;
+        }
+
+        return Song::where('guitar_status', Song::STATUS_PROCESSING)->get()
+            ->contains(fn (Song $song) => ! $song->guitarsInterrupted());
+    }
+
+    /**
+     * ¿Hay en la cola un trabajo vivo de esa clase para esa canción? Uno
+     * reservado hace más de DEAD_RESERVATION_AFTER s no cuenta: su worker se
+     * cerró antes de empezarlo de verdad. Sin cola de base de datos, se supone que sí.
+     */
+    public static function hasLiveJob(string $jobClass, int $songId): bool
+    {
+        if (config('queue.default') !== 'database') {
+            return true;
+        }
+        $table = config('queue.connections.database.table', 'jobs');
+        $deadBefore = now()->subSeconds(self::DEAD_RESERVATION_AFTER)->getTimestamp();
+        foreach (DB::table($table)->get(['payload', 'reserved_at']) as $row) {
+            if (self::jobSongId($row->payload, $jobClass) === $songId
+                && ($row->reserved_at === null || (int) $row->reserved_at >= $deadBefore)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /** Id de la canción de un trabajo de la cola de esa clase (null si es de otra clase). */
+    private static function jobSongId(string $payload, string $jobClass): ?int
+    {
+        $payload = json_decode($payload, true);
+        if (($payload['displayName'] ?? null) !== $jobClass) {
+            return null;
+        }
+        // El modelo va serializado como ModelIdentifier: ...App\Models\Song";s:2:"id";i:12;
+        $command = (string) ($payload['data']['command'] ?? '');
+
+        return preg_match('/App\\\\Models\\\\Song";s:2:"id";i:(\d+);/', $command, $m) ? (int) $m[1] : null;
     }
 
     /**

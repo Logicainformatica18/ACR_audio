@@ -23,6 +23,26 @@ if (str_contains((string) @file_get_contents($argv[1]), 'FALLA')) {
     exit(2);
 }
 
+// "COLGADO": avanza un poco y se queda quieto sin salida (como un CUDA trabado).
+// Apunta su PID para que el test compruebe que se terminó de verdad.
+if (str_contains((string) @file_get_contents($argv[1]), 'COLGADO')) {
+    file_put_contents(dirname($argv[1]).DIRECTORY_SEPARATOR.'pid', (string) getmypid());
+    echo "Progreso:  27%|\n";
+    flush();
+    sleep(60);
+    exit(0);
+}
+
+// "MUCHA_SALIDA": unos 16 MB por las dos salidas a la vez antes de terminar bien.
+if (str_contains((string) @file_get_contents($argv[1]), 'MUCHA_SALIDA')) {
+    $line = str_repeat('y', 1000);
+    for ($i = 1; $i <= 8_000; $i++) {
+        fwrite(STDOUT, "\rProgreso: ".sprintf('%3d', intdiv($i * 100, 8_000))."%| {$line}");
+        fwrite(STDERR, "aviso {$i} {$line}\n");
+    }
+    echo "\n";
+}
+
 echo "Dispositivo: cuda (GPU falsa)\nProgreso:  40%|\n";
 foreach (['guitar_lead', 'guitar_rhythm'] as $stem) {
     file_put_contents($out.DIRECTORY_SEPARATOR.$stem.'.'.$format, $stem);

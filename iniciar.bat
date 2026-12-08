@@ -42,6 +42,13 @@ timeout /t 6 >nul
 exit /b 0
 
 :separacion
+rem Sin "edicion rapida" de la consola: un clic en la ventana congelaria el
+rem worker. cmd.exe restaura ese modo al terminar cada programa, asi que el
+rem resto de esta seccion se ejecuta como hijo del script que lo desactiva.
+if /i not "%~2"=="sin_edicion_rapida" (
+    powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0tools\consola-sin-edicion-rapida.ps1" "%~f0" separacion sin_edicion_rapida
+    if not errorlevel 9009 exit /b
+)
 title ACR Audio - 1 SEPARACION de pistas (deja esta ventana abierta)
 echo ==================================================================
 echo  ACR Audio - 1) SEPARACION de pistas
@@ -59,6 +66,8 @@ if errorlevel 1 (
 )
 rem Si el worker se cierra por un error, se vuelve a arrancar a los 5 segundos.
 :bucle_separacion
+rem Reanuda lo que quedo a medias (ventanas cerradas, apagon...).
+call php artisan audio:recuperar
 call php artisan queue:work --queue=separation --sleep=2 --memory=512
 echo.
 echo El trabajador se detuvo. Reiniciando en 5 segundos... (Ctrl+C para salir)
@@ -66,6 +75,13 @@ timeout /t 5 /nobreak >nul
 goto bucle_separacion
 
 :acordes
+rem Sin "edicion rapida" de la consola: un clic en la ventana congelaria el
+rem worker. cmd.exe restaura ese modo al terminar cada programa, asi que el
+rem resto de esta seccion se ejecuta como hijo del script que lo desactiva.
+if /i not "%~2"=="sin_edicion_rapida" (
+    powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0tools\consola-sin-edicion-rapida.ps1" "%~f0" acordes sin_edicion_rapida
+    if not errorlevel 9009 exit /b
+)
 title ACR Audio - 2 ACORDES (deja esta ventana abierta)
 echo ==================================================================
 echo  ACR Audio - 2) ACORDES
@@ -81,6 +97,8 @@ if not exist "tools\acordes\.venv\Scripts\python.exe" (
     echo.
 )
 :bucle_acordes
+rem Reanuda lo que quedo a medias (ventanas cerradas, apagon...).
+call php artisan audio:recuperar
 call php artisan queue:work --queue=acordes --sleep=1 --memory=512
 echo.
 echo El trabajador se detuvo. Reiniciando en 5 segundos... (Ctrl+C para salir)
@@ -88,6 +106,13 @@ timeout /t 5 /nobreak >nul
 goto bucle_acordes
 
 :descargas
+rem Sin "edicion rapida" de la consola: un clic en la ventana congelaria el
+rem worker. cmd.exe restaura ese modo al terminar cada programa, asi que el
+rem resto de esta seccion se ejecuta como hijo del script que lo desactiva.
+if /i not "%~2"=="sin_edicion_rapida" (
+    powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0tools\consola-sin-edicion-rapida.ps1" "%~f0" descargas sin_edicion_rapida
+    if not errorlevel 9009 exit /b
+)
 title ACR Audio - 3 DESCARGAS de YouTube (deja esta ventana abierta)
 echo ==================================================================
 echo  ACR Audio - 3) DESCARGAS de YouTube
@@ -103,6 +128,8 @@ if not exist "tools\youtube\.venv\Scripts\python.exe" (
     echo.
 )
 :bucle_descargas
+rem Reanuda lo que quedo a medias (ventanas cerradas, apagon...).
+call php artisan audio:recuperar
 call php artisan queue:work --queue=descargas --sleep=2 --memory=512
 echo.
 echo El trabajador se detuvo. Reiniciando en 5 segundos... (Ctrl+C para salir)
