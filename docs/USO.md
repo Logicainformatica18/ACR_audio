@@ -139,6 +139,11 @@ tools\separador\.venv\Scripts\python.exe tools\separador\volumen.py vocals.wav -
 4. **Si el enlace trae un video y una lista**, te pregunta cuál de los dos quieres.
 5. Se abre la misma ventana de la subida: **Separar pistas** o **Solo subir**, **Detectar acordes** y la carpeta de destino. Con una lista, propone crear una carpeta con su nombre.
 6. Cada canción pasa por **En cola para descargar → Descargando N % → (separar / acordes)**. Se descarga en **FLAC**, sin pérdida. Puedes **Cancelar** o **Reintentar**.
+   - Entre una descarga y la siguiente se esperan unos segundos (8 por defecto, `YOUTUBE_DELAY`), para que YouTube no te limite.
+   - **Con una lista** (o varios videos) aparece un panel con el avance: **«12 de 50»**, la canción que se descarga y cuántas fallaron. Las que fallan se saltan y la lista sigue; luego puedes reintentarlas una por una.
+   - **Pausar** saca de la cola las que faltan (la que se está descargando termina); **Reanudar** las devuelve en su orden. **Cancelar pendientes** cancela las que faltan.
+   - Al terminar, el panel queda como resumen: ciérralo con la **X**.
+   - Se pueden importar hasta **1000 videos** de una vez (`YOUTUBE_MAX_BATCH`).
 7. El título del video es el nombre de la canción: puedes cambiarlo con doble clic. El ícono rojo de YouTube junto al nombre abre el video original.
 8. Si las descargas fallan con «yt-dlp parece desactualizado», ve a **Configuración → Preferencias → Actualizar yt-dlp**, o ejecuta `php artisan youtube:actualizar`.
 

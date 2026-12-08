@@ -527,6 +527,18 @@ Y un cuarto fallo, encontrado al probar: **el bucle de `iniciar.bat` nunca reini
   - la orden, que salta las canciones en proceso y no toca los originales.
 - **Disco:** D: es un **disco duro** USB externo (TOSHIBA EXTERNAL_USB): 8,2 ms por lectura aleatoria de 4 KB, frente a 0,06 ms de C:, que es un SSD NVMe (Kingston).
 
+## Fase B — Importar listas de YouTube ✅
+
+- Lo que ya había: leer la lista sin descargar, casillas, saltar las que ya tienes, elegir la carpeta y seguir aunque alguna falle.
+- **Nuevo** (decisiones B1–B6):
+  - panel de avance por lista: «12 de 50», barra, la canción que se descarga y su %, cuántas fallaron;
+  - **Pausar / Reanudar** (las pendientes salen de la cola y vuelven en su orden) y **Cancelar pendientes**;
+  - **8 s entre descargas** (`YOUTUBE_DELAY`);
+  - límite de 200 → **1000** videos (`YOUTUBE_MAX_BATCH`);
+  - estado «Descarga en pausa» en cada canción, que también se puede cancelar sola.
+- Migración `youtube_imports` + `songs.youtube_import_id` (solo añade, no cambia datos).
+- **176 tests PHP** (6 nuevos en `YoutubePlaylistTest`): el lote y quién lo ve, el límite, pausar/reanudar en orden (y que la recuperación no encola las pausadas), cancelar pendientes y cerrar el resumen, la espera de 2 s medida, y que un error no detiene al resto.
+
 ## Problemas conocidos / pendientes
 
 - **Volumen:**

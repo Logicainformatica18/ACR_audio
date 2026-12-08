@@ -73,10 +73,20 @@ export interface Song {
     source_url: string | null;
     channel: string | null;
     thumbnail_url: string | null;
-    /** Descarga de YouTube: null (subida desde el PC), pending, processing, ready, failed o canceled. */
-    download_status: 'pending' | 'processing' | 'ready' | 'failed' | 'canceled' | null;
+    /** Descarga de YouTube: null (subida desde el PC), pending, processing, paused (lista en pausa), ready, failed o canceled. */
+    download_status: 'pending' | 'processing' | 'paused' | 'ready' | 'failed' | 'canceled' | null;
     download_progress: number;
     download_error: string | null;
+    /** Lote de YouTube con el que se importó (lista con avance, pausa y reanudar). */
+    youtube_import_id: number | null;
+}
+
+/** Importación de una lista de YouTube (el avance se cuenta con sus canciones). */
+export interface YoutubeImportBatch {
+    id: number;
+    title: string;
+    paused: boolean;
+    created_at: string | null;
 }
 
 /** Canción con datos de estado en vivo (GET /songs/status). */

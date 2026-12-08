@@ -1,6 +1,6 @@
 import { cn } from '@/lib/utils';
 import { type ChordsStatus, type Song, type SongStatus } from '@/types';
-import { AlertCircle, Ban, CheckCircle2, Clock, Download, FileAudio, LoaderCircle, Music2 } from 'lucide-react';
+import { AlertCircle, Ban, CheckCircle2, Clock, Download, FileAudio, LoaderCircle, Music2, Pause } from 'lucide-react';
 
 type Tone = 'neutral' | 'amber' | 'sky' | 'emerald' | 'red' | 'violet';
 
@@ -101,6 +101,7 @@ export function DownloadBadge({ status, progress }: { status: Song['download_sta
     const look = {
         pending: ['amber', Clock, 'En cola para descargar'],
         processing: ['sky', Download, `Descargando ${progress}%`],
+        paused: ['neutral', Pause, 'Descarga en pausa'],
         failed: ['red', AlertCircle, 'Error al descargar'],
         canceled: ['neutral', Ban, 'Descarga cancelada'],
     } as const;

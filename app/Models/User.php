@@ -64,6 +64,11 @@ class User extends Authenticatable
         return $this->hasMany(Folder::class);
     }
 
+    public function youtubeImports(): HasMany
+    {
+        return $this->hasMany(YoutubeImport::class);
+    }
+
     public function preference(): HasOne
     {
         return $this->hasOne(UserPreference::class);

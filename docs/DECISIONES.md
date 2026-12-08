@@ -364,3 +364,14 @@ Diagnóstico: con «The crush of love» (#46), la separación terminó en 25 s (
 | A5 | Las pistas de htdemucs **ya eran de 16 bits efectivos**: audio-separator (con pydub) convierte a `int16` antes de escribir, y el FLAC de 24 bits solo rellenaba con ceros (astats: «Bit depth 15/16/16/16»). Para ellas el cambio no pierde nada. Las de `guitarras.py` sí eran de 24 bits reales | Comprobado en `common_separator.py` (0.48.0) y midiendo los archivos |
 | A6 | `php artisan audio:flac16 [--simular]` convierte las pistas antiguas (`.wav` → `.flac`, actualiza `file_name` y `size`), salta las canciones en proceso y las ya convertidas, y no toca los originales | Se puede repetir sin riesgo |
 
+## Fase B: importar listas de YouTube (08/12/2026)
+
+| # | Decisión | Por qué |
+|---|---|---|
+| B1 | Varios videos (o una lista) forman un **lote** (`youtube_imports`); cada canción apunta a él con `youtube_import_id`. El avance («12 de 50») **se cuenta con las canciones** que ya consulta la lista cada 2,5 s: terminadas = lista + con error + canceladas | Sin consultas nuevas ni contadores que se desajusten. Si borras una canción, el total baja solo |
+| B2 | **Pausar** pasa las canciones en cola a `download_status = "paused"` y borra sus trabajos de la cola; la que se está descargando termina. **Reanudar** las devuelve a `pending` y las encola de nuevo **en su orden** | Pedido: «las pendientes salen de la cola y vuelven». Un estado propio evita que la recuperación al arrancar el worker las vuelva a encolar (solo mira `pending`) |
+| B3 | **Espera entre descargas**: `YOUTUBE_DELAY` (8 s por defecto). El trabajo guarda cuándo terminó la última descarga en la caché y, antes de la siguiente, espera lo que falte, mirando cada segundo si la canción se pausó, canceló o borró | Va en el propio trabajo, así el orden de la cola se respeta. Afecta a todas las descargas seguidas, no solo a las de una lista. Un video suelto, sin descargas recientes, no espera |
+| B4 | Las que fallan se saltan y la lista sigue (ya era así); cada una se puede reintentar. **Cancelar pendientes** cancela las que esperan o están en pausa, no la que se descarga | Pedido |
+| B5 | El límite por importación sube de 200 a **1000** (`YOUTUBE_MAX_BATCH`) | Pedido. Con 8 s de espera, 1000 videos son al menos 2,2 h solo de esperas |
+| B6 | Un video suelto no crea lote. Al terminar, el lote queda como resumen hasta cerrarlo con la X (`dismissed_at`); no se puede cerrar con descargas pendientes | El panel solo aparece cuando aporta algo |
+

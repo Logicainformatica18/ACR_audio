@@ -286,7 +286,11 @@ function DownloadDetails({ song, onChanged }: { song: LiveSong; onChanged: () =>
             )}
             <div className="flex flex-wrap items-center justify-between gap-2">
                 <p className="text-muted-foreground text-xs">
-                    {status === 'pending' ? 'En cola para descargar de YouTube…' : `Descargando de YouTube en FLAC… ${song.download_progress}%`}
+                    {status === 'paused'
+                        ? 'En pausa junto con su lista de YouTube: reanúdala en el panel de importación.'
+                        : status === 'pending'
+                          ? 'En cola para descargar de YouTube…'
+                          : `Descargando de YouTube en FLAC… ${song.download_progress}%`}
                 </p>
                 <Button variant="ghost" size="sm" disabled={busy} onClick={() => post('songs.download.cancel', 'Se canceló la descarga.')}>
                     <Ban /> Cancelar descarga

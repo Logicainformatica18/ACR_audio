@@ -88,6 +88,8 @@ export function YoutubeImport({ prefs, folders, currentFolderId, onCreateFolder,
                     chords: choice.chords,
                     folder_id: choice.folderId,
                     allow_duplicates: allowDup,
+                    // De una lista: el panel de avance ("12 de 50") lleva su nombre.
+                    playlist: which === 'playlist' && data?.playlist ? { id: data.playlist.id, title: data.playlist.title } : null,
                 },
                 { headers: { Accept: 'application/json' } },
             );

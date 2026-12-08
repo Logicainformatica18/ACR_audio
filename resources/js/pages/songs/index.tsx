@@ -6,6 +6,7 @@ import { SongStatusDetails } from '@/components/songs/song-status-details';
 import { chordsLabel, statusLabel } from '@/components/songs/status-badge';
 import { UploadDropzone } from '@/components/songs/upload-dropzone';
 import { YoutubeImport } from '@/components/songs/youtube-import';
+import { YoutubeImportsPanel } from '@/components/songs/youtube-imports-panel';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
@@ -15,7 +16,7 @@ import { useSongStatus } from '@/hooks/use-song-status';
 import AppLayout from '@/layouts/app-layout';
 import { canNest, childrenOf, pathLabel, pathOf, subtreeIds, type Folder, type FolderColor, type FolderView } from '@/lib/folders';
 import { cn } from '@/lib/utils';
-import { type BreadcrumbItem, type LiveSong, type Song, type UploadLimits, type UploadPrefs } from '@/types';
+import { type BreadcrumbItem, type LiveSong, type Song, type UploadLimits, type UploadPrefs, type YoutubeImportBatch } from '@/types';
 import {
     DndContext,
     DragOverlay,
@@ -69,6 +70,7 @@ const FILTERS: { value: Filter; label: string; test: (s: Song) => boolean }[] = 
 interface Props {
     songs: Song[];
     folders: Folder[];
+    youtubeImports: YoutubeImportBatch[];
     sort: Sort;
     limits: UploadLimits;
     uploadPrefs: UploadPrefs;
@@ -111,7 +113,7 @@ const SHORTCUTS: [string, string][] = [
     ['Clic derecho', 'Menú con todas las acciones'],
 ];
 
-export default function SongsIndex({ songs, folders: initialFolders, sort, limits, uploadPrefs }: Props) {
+export default function SongsIndex({ songs, folders: initialFolders, youtubeImports, sort, limits, uploadPrefs }: Props) {
     // ----- Datos locales (guardado optimista: se ve al instante y se guarda en segundo plano)
     const [items, setItems] = useState<Song[]>(songs);
     const [folders, setFolders] = useState<Folder[]>(initialFolders);
@@ -152,7 +154,7 @@ export default function SongsIndex({ songs, folders: initialFolders, sort, limit
     const [helpOpen, setHelpOpen] = useState(false);
     const [bulkBusy, setBulkBusy] = useState(false);
 
-    const reloadSongs = useCallback(() => router.reload({ only: ['songs', 'folders'] }), []);
+    const reloadSongs = useCallback(() => router.reload({ only: ['songs', 'folders', 'youtubeImports'] }), []);
 
     // ----- Deshacer
     const undoStack = useRef<UndoEntry[]>([]);
@@ -722,6 +724,8 @@ export default function SongsIndex({ songs, folders: initialFolders, sort, limit
                             onCreateFolder={(name) => createFolder(typeof view === 'number' ? view : null, name)}
                             onImported={reloadSongs}
                         />
+
+                        <YoutubeImportsPanel imports={youtubeImports} songs={liveSongs} onChanged={reloadSongs} />
 
                         <section aria-labelledby="mis-canciones" className="space-y-3">
                             {/* Carpetas en móvil */}

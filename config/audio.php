@@ -90,8 +90,11 @@ return [
         'timeout' => (int) env('YOUTUBE_TIMEOUT', 1800),
         // Segundos sin salida nueva para dar una descarga por colgada.
         'stall_timeout' => (int) env('YOUTUBE_STALL_TIMEOUT', 180),
+        // Segundos de espera entre una descarga y la siguiente (YouTube limita a
+        // quien descarga muchas seguidas). 0 = sin espera.
+        'delay' => (int) env('YOUTUBE_DELAY', 8),
         // Máximo de videos que se pueden importar de una vez desde una lista.
-        'max_batch' => 200,
+        'max_batch' => (int) env('YOUTUBE_MAX_BATCH', 1000),
     ],
 
     // Modelos que el usuario puede elegir en sus preferencias.

@@ -6,6 +6,8 @@ use App\Http\Resources\SongResource;
 use App\Jobs\DownloadYoutube;
 use App\Models\Folder;
 use App\Models\Song;
+use App\Models\User;
+use App\Models\YoutubeImport;
 use App\Services\QueueWatchdog;
 use App\Services\YoutubeEngine;
 use Illuminate\Http\JsonResponse;
@@ -88,7 +90,12 @@ class YoutubeController extends Controller
             'chords' => ['required', 'boolean'],
             'folder_id' => ['nullable', 'integer'],
             'allow_duplicates' => ['nullable', 'boolean'],
+            // Si vienen de una lista: su id y título, para el panel de avance.
+            'playlist' => ['nullable', 'array'],
+            'playlist.id' => ['nullable', 'string', 'regex:'.YoutubeEngine::LIST_ID],
+            'playlist.title' => ['nullable', 'string', 'max:300'],
         ], [
+            'videos.max' => "Se pueden importar como máximo {$max} videos de una vez.",
             'videos.*.id.regex' => 'Hay un video con un identificador no válido.',
         ]);
         if (isset($data['folder_id']) && ! Folder::ownedBy($user)->whereKey($data['folder_id'])->exists()) {
@@ -98,13 +105,20 @@ class YoutubeController extends Controller
         $have = Song::ownedBy($user)->whereIn('youtube_id', array_column($data['videos'], 'id'))->pluck('youtube_id')->all();
         $created = [];
         $skipped = 0;
-        DB::transaction(function () use ($user, $data, $have, &$created, &$skipped) {
-            foreach (collect($data['videos'])->unique('id') as $v) {
-                if (in_array($v['id'], $have, true) && empty($data['allow_duplicates'])) {
-                    $skipped++;
-
-                    continue;
-                }
+        $batch = null;
+        DB::transaction(function () use ($user, $data, $have, &$created, &$skipped, &$batch) {
+            $unique = collect($data['videos'])->unique('id');
+            $videos = $unique->reject(fn ($v) => in_array($v['id'], $have, true) && empty($data['allow_duplicates']));
+            $skipped = $unique->count() - $videos->count();
+            // Varios videos (o una lista): un lote con avance, pausa y reanudar.
+            if ($videos->count() > 1 || ($videos->isNotEmpty() && ! empty($data['playlist']['id']))) {
+                $title = trim((string) ($data['playlist']['title'] ?? ''));
+                $batch = $user->youtubeImports()->create([
+                    'playlist_id' => $data['playlist']['id'] ?? null,
+                    'title' => Str::limit($title !== '' ? $title : $videos->count().' videos de YouTube', 190, ''),
+                ]);
+            }
+            foreach ($videos as $v) {
                 $title = SongController::titleFromFileName((string) ($v['title'] ?? '').'.x');
                 $created[] = $user->songs()->create([
                     'folder_id' => $data['folder_id'] ?? null,
@@ -122,6 +136,7 @@ class YoutubeController extends Controller
                     'download_status' => Song::STATUS_PENDING,
                     'download_then_separate' => $data['mode'] === 'separate',
                     'download_then_chords' => (bool) $data['chords'],
+                    'youtube_import_id' => $batch?->id,
                 ]);
             }
         });
@@ -134,16 +149,23 @@ class YoutubeController extends Controller
         return response()->json([
             'created' => $n,
             'skipped' => $skipped,
+            'import' => $batch?->toPanel(),
             'songs' => SongResource::collection(collect($created))->resolve(),
             'message' => ($n === 1 ? '1 canción en la cola de descargas.' : "{$n} canciones en la cola de descargas.")
                 .($skipped ? " Se omitieron {$skipped} que ya tenías." : ''),
         ], 201);
     }
 
-    /** Cancela una descarga en cola o en marcha (detiene el proceso real). */
+    /** Cancela una descarga en cola, en pausa o en marcha (detiene el proceso real). */
     public function cancel(Song $song): JsonResponse
     {
         $this->authorize('update', $song);
+        if ($song->download_status === Song::DOWNLOAD_PAUSED) {
+            Song::whereKey($song->id)->where('download_status', Song::DOWNLOAD_PAUSED)
+                ->update(['download_status' => Song::STATUS_CANCELED, 'download_error' => 'Descarga cancelada por ti.']);
+
+            return response()->json(['song' => SongResource::make($song->fresh())->resolve()]);
+        }
         if (! $song->isDownloading()) {
             return response()->json(['message' => 'Esa canción no se está descargando.'], 422);
         }
@@ -178,6 +200,78 @@ class YoutubeController extends Controller
         DownloadYoutube::dispatch($song);
 
         return response()->json(['song' => SongResource::make($song->fresh())->resolve()]);
+    }
+
+    /**
+     * Pausa un lote: las canciones que esperaban turno salen de la cola
+     * (quedan "en pausa"); la que se está descargando termina normalmente.
+     */
+    public function pause(YoutubeImport $import): JsonResponse
+    {
+        $this->authorize('update', $import);
+        $import->update(['paused_at' => $import->paused_at ?? now()]);
+        $ids = $import->songs()->where('download_status', Song::STATUS_PENDING)->pluck('id');
+        Song::whereKey($ids)->where('download_status', Song::STATUS_PENDING)
+            ->update(['download_status' => Song::DOWNLOAD_PAUSED, 'download_progress' => 0]);
+        foreach ($ids as $id) {
+            QueueWatchdog::forgetJobs(DownloadYoutube::class, $id);
+        }
+
+        return response()->json(['import' => $import->fresh()->toPanel(), 'paused' => $ids->count(),
+            'message' => $ids->isEmpty() ? 'Lista en pausa.' : "Lista en pausa: {$ids->count()} canciones esperan a que la reanudes."]);
+    }
+
+    /** Reanuda un lote: las canciones en pausa vuelven a la cola, en su orden. */
+    public function resume(YoutubeImport $import): JsonResponse
+    {
+        $this->authorize('update', $import);
+        $import->update(['paused_at' => null]);
+        $songs = $import->songs()->where('download_status', Song::DOWNLOAD_PAUSED)->orderBy('id')->get();
+        foreach ($songs as $song) {
+            $moved = Song::whereKey($song->id)->where('download_status', Song::DOWNLOAD_PAUSED)
+                ->update(['download_status' => Song::STATUS_PENDING, 'download_progress' => 0, 'download_error' => null]);
+            if ($moved) {
+                DownloadYoutube::dispatch($song->fresh());
+            }
+        }
+
+        return response()->json(['import' => $import->fresh()->toPanel(), 'resumed' => $songs->count(),
+            'message' => $songs->isEmpty() ? 'Lista reanudada.' : "Lista reanudada: {$songs->count()} canciones vuelven a la cola."]);
+    }
+
+    /** Cancela lo que falta del lote (en cola o en pausa). La que se está descargando sigue. */
+    public function cancelPending(YoutubeImport $import): JsonResponse
+    {
+        $this->authorize('update', $import);
+        $ids = $import->songs()->whereIn('download_status', [Song::STATUS_PENDING, Song::DOWNLOAD_PAUSED])->pluck('id');
+        Song::whereKey($ids)->whereIn('download_status', [Song::STATUS_PENDING, Song::DOWNLOAD_PAUSED])
+            ->update(['download_status' => Song::STATUS_CANCELED, 'download_error' => 'Descarga cancelada por ti.']);
+        foreach ($ids as $id) {
+            QueueWatchdog::forgetJobs(DownloadYoutube::class, $id);
+        }
+        $import->update(['paused_at' => null]);
+
+        return response()->json(['import' => $import->fresh()->toPanel(), 'canceled' => $ids->count(),
+            'message' => "Se cancelaron {$ids->count()} descargas pendientes."]);
+    }
+
+    /** Cierra el resumen de un lote terminado (las canciones no se tocan). */
+    public function dismiss(YoutubeImport $import): JsonResponse
+    {
+        $this->authorize('update', $import);
+        if ($import->songs()->whereIn('download_status', [Song::STATUS_PENDING, Song::STATUS_PROCESSING, Song::DOWNLOAD_PAUSED])->exists()) {
+            return response()->json(['message' => 'La lista aún tiene descargas pendientes: pausa o cancela primero.'], 422);
+        }
+        $import->update(['dismissed_at' => now()]);
+
+        return response()->json(['ok' => true]);
+    }
+
+    /** Lotes que se muestran en la lista de canciones (los no cerrados). */
+    public static function panel(User $user): array
+    {
+        return YoutubeImport::ownedBy($user)->whereNull('dismissed_at')->whereHas('songs')
+            ->orderBy('id')->get()->map->toPanel()->values()->all();
     }
 
     /** Versión de yt-dlp y Deno (para Configuración). */

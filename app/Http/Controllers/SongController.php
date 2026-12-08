@@ -39,6 +39,7 @@ class SongController extends Controller
         return Inertia::render('songs/index', [
             'songs' => SongResource::collection($this->userSongs($user))->resolve(),
             'folders' => FolderController::tree($user),
+            'youtubeImports' => YoutubeController::panel($user),
             'sort' => $prefs->songs_sort,
             'uploadPrefs' => [
                 'chords_auto' => $prefs->chords_auto,

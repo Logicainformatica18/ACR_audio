@@ -44,6 +44,10 @@ Route::middleware('auth')->group(function () {
     Route::post('youtube/inspect', [YoutubeController::class, 'inspect'])->middleware('throttle:30,1')->name('youtube.inspect');
     Route::post('youtube/import', [YoutubeController::class, 'import'])->name('youtube.import');
     Route::post('songs/{song}/download/cancel', [YoutubeController::class, 'cancel'])->whereNumber('song')->name('songs.download.cancel');
+    Route::post('youtube/imports/{import}/pause', [YoutubeController::class, 'pause'])->whereNumber('import')->name('youtube.imports.pause');
+    Route::post('youtube/imports/{import}/resume', [YoutubeController::class, 'resume'])->whereNumber('import')->name('youtube.imports.resume');
+    Route::post('youtube/imports/{import}/cancel', [YoutubeController::class, 'cancelPending'])->whereNumber('import')->name('youtube.imports.cancel');
+    Route::post('youtube/imports/{import}/dismiss', [YoutubeController::class, 'dismiss'])->whereNumber('import')->name('youtube.imports.dismiss');
     Route::post('songs/{song}/download/retry', [YoutubeController::class, 'retry'])->whereNumber('song')->name('songs.download.retry');
     Route::get('youtube/version', [YoutubeController::class, 'version'])->name('youtube.version');
     Route::post('youtube/update', [YoutubeController::class, 'update'])->middleware('throttle:5,1')->name('youtube.update');

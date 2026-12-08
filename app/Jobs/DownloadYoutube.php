@@ -10,6 +10,7 @@ use App\Services\YoutubeEngine;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 use Illuminate\Queue\Middleware\WithoutOverlapping;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Symfony\Component\Process\Exception\ProcessTimedOutException;
@@ -30,6 +31,9 @@ class DownloadYoutube implements ShouldQueue
     public const QUEUE = 'descargas';
 
     public const LOCK = 'youtube-download';
+
+    /** Cuándo terminó la última descarga (para esperar YOUTUBE_DELAY antes de la siguiente). */
+    public const LAST_DOWNLOAD_KEY = 'youtube:last-download-at';
 
     public bool $deleteWhenMissingModels = true;
 
@@ -63,6 +67,11 @@ class DownloadYoutube implements ShouldQueue
             $this->markFailed($song, $problem);
 
             return;
+        }
+
+        // Unos segundos entre descargas seguidas (las de una lista, sobre todo).
+        if (! $this->waitTurn($song)) {
+            return; // en pausa, cancelada o borrada mientras esperaba
         }
 
         $disk = Storage::disk('audio');
@@ -150,6 +159,8 @@ class DownloadYoutube implements ShouldQueue
             $this->markFailed($song, 'La descarga superó el tiempo máximo. Puedes subir YOUTUBE_TIMEOUT en el .env.');
 
             return;
+        } finally {
+            Cache::put(self::LAST_DOWNLOAD_KEY, microtime(true), 3600);
         }
 
         $path = $dir.'/original.flac';
@@ -189,6 +200,24 @@ class DownloadYoutube implements ShouldQueue
         if ($song->download_then_chords) {
             $song->queueChordAnalysis(); // si se va a separar, espera a la separación
         }
+    }
+
+    /**
+     * Espera hasta que pasen YOUTUBE_DELAY segundos desde la última descarga.
+     * Mira cada segundo si la canción sigue en cola: si se pausó, se canceló o
+     * se borró mientras tanto, devuelve false y no se descarga.
+     */
+    private function waitTurn(Song $song): bool
+    {
+        $until = (float) Cache::get(self::LAST_DOWNLOAD_KEY, 0) + max(0, (int) config('audio.youtube.delay', 0));
+        while (($left = $until - microtime(true)) > 0) {
+            usleep((int) (min(1.0, $left) * 1_000_000));
+            if (! Song::whereKey($song->id)->where('download_status', Song::STATUS_PENDING)->exists()) {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     /** Solo se guardan miniaturas de YouTube (https, dominios de imágenes de YouTube). */

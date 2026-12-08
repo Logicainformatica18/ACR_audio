@@ -53,6 +53,9 @@ class Song extends Model
     /** Acordes pedidos que esperan a que termine la separación (solo en chords_status). */
     public const CHORDS_WAITING = 'waiting';
 
+    /** Descarga de una lista en pausa: fuera de la cola hasta reanudar (solo en download_status). */
+    public const DOWNLOAD_PAUSED = 'paused';
+
     public const STATUSES = [
         self::STATUS_NONE,
         self::STATUS_PENDING,
@@ -102,6 +105,7 @@ class Song extends Model
         'download_heartbeat_at',
         'download_then_separate',
         'download_then_chords',
+        'youtube_import_id',
     ];
 
     /** El log puede ser largo: solo se envía cuando se pide expresamente. */
@@ -143,6 +147,12 @@ class Song extends Model
     public function folder(): BelongsTo
     {
         return $this->belongsTo(Folder::class);
+    }
+
+    /** Lote de YouTube con el que se importó (null si vino suelta o del PC). */
+    public function youtubeImport(): BelongsTo
+    {
+        return $this->belongsTo(YoutubeImport::class);
     }
 
     /**
