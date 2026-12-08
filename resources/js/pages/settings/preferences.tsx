@@ -17,6 +17,7 @@ const breadcrumbs: BreadcrumbItem[] = [{ title: 'Preferencias', href: '/settings
 interface Props {
     preferences: {
         separation_model: string;
+        guitar_split: string; // 'no' o una opción de guitarModes
         songs_sort: 'recent' | 'title' | 'status';
         keyboard_shortcuts: boolean;
         master_volume: number;
@@ -25,11 +26,12 @@ interface Props {
     };
     models: { value: string; label: string }[];
     defaultModel: string;
+    guitarModes: { value: string; label: string }[];
 }
 
 const selectClass = 'border-input bg-background h-9 w-full rounded-md border px-3 text-sm';
 
-export default function Preferences({ preferences, models, defaultModel }: Props) {
+export default function Preferences({ preferences, models, defaultModel, guitarModes }: Props) {
     const { data, setData, put, processing, errors } = useForm(preferences);
 
     const submit: FormEventHandler = (e) => {
@@ -96,6 +98,29 @@ export default function Preferences({ preferences, models, defaultModel }: Props
                                 modelos.
                             </p>
                             <InputError message={errors.separation_model} />
+                        </div>
+
+                        <div className="grid gap-2">
+                            <Label htmlFor="guitar_split">Separar guitarra solista y rítmica</Label>
+                            <select
+                                id="guitar_split"
+                                className={selectClass}
+                                value={data.guitar_split}
+                                onChange={(e) => setData('guitar_split', e.target.value)}
+                            >
+                                <option value="no">No: una sola pista de guitarra</option>
+                                {guitarModes.map((m) => (
+                                    <option key={m.value} value={m.value}>
+                                        {m.label}
+                                    </option>
+                                ))}
+                            </select>
+                            <p className="text-muted-foreground text-sm">
+                                Al separar, la guitarra se divide en dos pistas: «Guitarra solista» y «Guitarra rítmica». Tarda más (con GPU,
+                                alrededor de 1,5 minutos más por canción con la opción de mejor calidad). Los modelos se descargan solos la primera
+                                vez (unos 380 MB). Para canciones ya separadas, vuelve a separarlas.
+                            </p>
+                            <InputError message={errors.guitar_split} />
                         </div>
 
                         <div className="grid gap-2">

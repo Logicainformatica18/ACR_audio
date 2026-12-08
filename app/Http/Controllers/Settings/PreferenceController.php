@@ -22,6 +22,7 @@ class PreferenceController extends Controller
         return Inertia::render('settings/preferences', [
             'preferences' => [
                 'separation_model' => $prefs->effectiveModel(),
+                'guitar_split' => $prefs->effectiveGuitarSplit() ?? 'no',
                 'songs_sort' => $prefs->songs_sort,
                 'keyboard_shortcuts' => $prefs->keyboard_shortcuts,
                 'master_volume' => $prefs->master_volume,
@@ -32,6 +33,9 @@ class PreferenceController extends Controller
                 ->map(fn ($label, $file) => ['value' => $file, 'label' => $label])
                 ->values(),
             'defaultModel' => config('audio.separator.model'),
+            'guitarModes' => collect(config('audio.guitar_modes'))
+                ->map(fn ($label, $value) => ['value' => $value, 'label' => $label])
+                ->values(),
         ]);
     }
 
@@ -45,10 +49,15 @@ class PreferenceController extends Controller
             'chords_auto' => ['required', 'boolean'],
             // "ask" = mostrar el modal en cada subida
             'upload_mode' => ['required', Rule::in(['ask', ...UserPreference::UPLOAD_MODES])],
+            // "no" = no dividir la guitarra
+            'guitar_split' => ['sometimes', Rule::in(['no', ...array_keys(config('audio.guitar_modes'))])],
         ], [
             'separation_model.in' => 'Ese modelo no está descargado en la carpeta de modelos.',
         ]);
         $data['upload_mode'] = $data['upload_mode'] === 'ask' ? null : $data['upload_mode'];
+        if (array_key_exists('guitar_split', $data)) {
+            $data['guitar_split'] = $data['guitar_split'] === 'no' ? null : $data['guitar_split'];
+        }
 
         $request->user()->preferences()->update($data);
 

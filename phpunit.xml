@@ -36,6 +36,8 @@
         <env name="SEPARATOR_BIN" value="tests/no-existe/audio-separator.exe"/>
         <env name="SEPARATOR_MODELS_DIR" value="tests/no-existe/modelos"/>
         <env name="SEPARATOR_AUTO_DOWNLOAD" value="false"/>
+        <env name="GUITARS_MODELS_DIR" value="tests/no-existe/modelos-guitarra"/>
+        <env name="GUITARS_AUTO_DOWNLOAD" value="false"/>
         <!-- ...ni el motor de acordes real (ruta que no existe) -->
         <env name="CHORDS_PYTHON" value="storage/framework/testing/no-existe/python.exe"/>
         <env name="CHORDS_MODEL" value="btc-large"/>

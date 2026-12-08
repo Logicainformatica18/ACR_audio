@@ -98,7 +98,7 @@ class SongController extends Controller
                 'original_ext' => $ext,
                 'original_size' => $file->getSize(),
                 'status' => $separate ? Song::STATUS_PENDING : Song::STATUS_NONE,
-                'model' => $user->preferences()->effectiveModel(),
+                ...$user->preferences()->separationSettings(),
                 'queued_at' => $separate ? now() : null,
             ]);
 
@@ -220,8 +220,8 @@ class SongController extends Controller
         QueueWatchdog::forgetJobs(SeparateSong::class, $song->id);
 
         $song->update([
+            ...$request->user()->preferences()->separationSettings(),
             'status' => Song::STATUS_PENDING,
-            'model' => $request->user()->preferences()->effectiveModel(),
             'error' => null,
             'log' => null,
             'queued_at' => now(),
@@ -394,7 +394,7 @@ class SongController extends Controller
                 continue;
             }
             match ($data['action']) {
-                'separate' => $this->queueSeparation($song, $user->preferences()->effectiveModel()),
+                'separate' => $this->queueSeparation($song, $user->preferences()->separationSettings()),
                 'chords' => $song->queueChordAnalysis(),
                 'delete' => $song->delete(),
             };
@@ -410,11 +410,12 @@ class SongController extends Controller
         return response()->json(['done' => $done, 'skipped' => $skipped, 'message' => $message, 'folders' => FolderController::tree($user)]);
     }
 
-    private function queueSeparation(Song $song, string $model): void
+    /** @param  array{model: string, guitar_split: ?string}  $settings */
+    private function queueSeparation(Song $song, array $settings): void
     {
         QueueWatchdog::forgetJobs(SeparateSong::class, $song->id);
         $song->update([
-            'status' => Song::STATUS_PENDING, 'model' => $model, 'error' => null, 'log' => null,
+            ...$settings, 'status' => Song::STATUS_PENDING, 'error' => null, 'log' => null,
             'queued_at' => now(), 'started_at' => null, 'finished_at' => null, 'process_pid' => null, 'heartbeat_at' => null,
         ]);
         SeparateSong::dispatch($song);

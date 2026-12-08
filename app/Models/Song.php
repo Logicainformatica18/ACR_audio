@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Jobs\AnalyzeChords;
+use App\Jobs\SplitGuitars;
 use Database\Factories\SongFactory;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -10,6 +11,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Storage;
 
 /**
@@ -69,6 +71,9 @@ class Song extends Model
         'duration',
         'status',
         'model',
+        'guitar_split',
+        'guitar_status',
+        'guitar_error',
         'log',
         'error',
         'queued_at',
@@ -188,6 +193,57 @@ class Song extends Model
     public function isSeparating(): bool
     {
         return in_array($this->status, [self::STATUS_PENDING, self::STATUS_PROCESSING], true);
+    }
+
+    /** ¿La división de la guitarra en solista y rítmica está en cola o en marcha? */
+    public function guitarsBusy(): bool
+    {
+        return in_array($this->guitar_status, [self::STATUS_PENDING, self::STATUS_PROCESSING], true)
+            && ! $this->guitarsInterrupted();
+    }
+
+    /** "Procesando" pero sin latido hace más de 90 s: se cerró el worker a medias. */
+    public function guitarsInterrupted(): bool
+    {
+        if ($this->guitar_status !== self::STATUS_PROCESSING) {
+            return false;
+        }
+        $beat = Cache::get(SplitGuitars::beatKey($this->id));
+
+        return ! $beat || now()->timestamp - (int) $beat > 90;
+    }
+
+    /** ¿Se puede dividir su guitarra? (separada, con pista de guitarra entera y sin trabajo en marcha) */
+    public function canSplitGuitars(): bool
+    {
+        return $this->isSeparated() && ! $this->guitarsBusy()
+            && $this->tracks()->where('stem', 'guitar')->exists();
+    }
+
+    /** Estado de la división de la guitarra para la interfaz (null si nunca se pidió). */
+    public function guitarState(): ?array
+    {
+        if ($this->guitar_status === null) {
+            return null;
+        }
+
+        if ($this->guitarsInterrupted()) {
+            return [
+                'status' => self::STATUS_FAILED,
+                'mode' => $this->guitar_split,
+                'progress' => null,
+                'error' => 'Se interrumpió (¿se cerró la ventana de iniciar.bat?). Pulsa Reintentar.',
+            ];
+        }
+
+        return [
+            'status' => $this->guitar_status,
+            'mode' => $this->guitar_split,
+            'progress' => $this->guitar_status === self::STATUS_PROCESSING
+                ? (int) Cache::get(SplitGuitars::progressKey($this->id), 0)
+                : null,
+            'error' => $this->guitar_error,
+        ];
     }
 
     /**

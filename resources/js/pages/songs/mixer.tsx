@@ -4,6 +4,7 @@ import { ChordEditDialog } from '@/components/mixer/chord-edit-dialog';
 import { ChordLane, ChordZoom } from '@/components/mixer/chord-lane';
 import { ChordSheet } from '@/components/mixer/chord-sheet';
 import { ExportDialog, type ExportProgress, type ExportRequest } from '@/components/mixer/export-dialog';
+import { GuitarSplit, type GuitarInfo } from '@/components/mixer/guitar-split';
 import { MixesPanel, type MixExportFile, type MixSettings, type SavedMix } from '@/components/mixer/mixes-panel';
 import { TrackLane } from '@/components/mixer/track-lane';
 import { Button } from '@/components/ui/button';
@@ -82,6 +83,7 @@ interface Props {
     chords: ChordItem[];
     mixes: SavedMix[];
     exports: MixExportFile[];
+    guitar: GuitarInfo;
 }
 
 let nextKey = 1;
@@ -104,6 +106,7 @@ export default function Mixer({
     chords: initialChords,
     mixes: initialMixes,
     exports: initialExports,
+    guitar,
 }: Props) {
     const breadcrumbs: BreadcrumbItem[] = [
         { title: 'Canciones', href: '/songs' },
@@ -774,6 +777,8 @@ export default function Mixer({
                     </p>
 
                     <SeparationNotice status={song.status} busy={separating} onSeparate={requestSeparation} />
+
+                    {song.status === 'ready' && <GuitarSplit songId={song.id} info={guitar} />}
 
                     {loadError && (
                         <div className="flex items-center gap-2 rounded-lg border border-red-300 bg-red-50 p-3 text-sm text-red-800 dark:border-red-900 dark:bg-red-950/40 dark:text-red-300">

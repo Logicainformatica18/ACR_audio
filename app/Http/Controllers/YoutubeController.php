@@ -114,7 +114,7 @@ class YoutubeController extends Controller
                     'original_size' => 0,
                     'duration' => isset($v['duration']) ? (float) $v['duration'] : null,
                     'status' => Song::STATUS_NONE,
-                    'model' => $user->preferences()->effectiveModel(),
+                    ...$user->preferences()->separationSettings(),
                     'youtube_id' => $v['id'],
                     'source_url' => YoutubeEngine::watchUrl($v['id']),
                     'channel' => isset($v['channel']) ? Str::limit($v['channel'], 200, '') : null,

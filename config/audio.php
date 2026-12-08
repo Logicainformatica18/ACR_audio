@@ -35,6 +35,31 @@ return [
         'stall_timeout' => (int) env('SEPARATOR_STALL_TIMEOUT', 180),
     ],
 
+    // Guitarra solista / rítmica (tools/separador/guitarras.py). Se ejecuta con el
+    // Python del separador: por defecto el python.exe junto a SEPARATOR_BIN.
+    'guitars' => [
+        'python' => env('GUITARS_PYTHON') ?: null,
+        'script' => env('GUITARS_SCRIPT') ?: 'tools/separador/guitarras.py',
+        // Modelos de becruily y listra92. Vacía = tools/separador/modelos.
+        'models_dir' => env('GUITARS_MODELS_DIR') ?: 'tools/separador/modelos',
+        // Descargarlos la primera vez. Vacío = solo si la carpeta está dentro del proyecto.
+        'auto_download' => env('GUITARS_AUTO_DOWNLOAD'),
+        'timeout' => (int) env('GUITARS_TIMEOUT', 1800),
+        'stall_timeout' => (int) env('GUITARS_STALL_TIMEOUT', 300),
+        // Ventanas solapadas por chunk: 4 = mejor calidad; 2 = la mitad de tiempo.
+        'overlap' => (int) env('GUITARS_OVERLAP', 4),
+    ],
+
+    // Opciones de "Separar guitarra solista y rítmica" en Preferencias.
+    // becruily: guitarras con su modelo + solista/rítmica con el de listra92.
+    // htdemucs: la guitarra que ya saca htdemucs_6s + listra92 (más rápido).
+    // paneo: la guitarra de htdemucs_6s dividida por paneo (mid/side), sin modelo.
+    'guitar_modes' => [
+        'becruily' => 'Sí, mejor calidad (modelo de guitarra de becruily + solista/rítmica de listra92)',
+        'htdemucs' => 'Sí, más rápido (guitarra de HTDemucs 6 pistas + solista/rítmica de listra92)',
+        'paneo' => 'Sí, por paneo (solista al centro, rítmicas a los lados; sin modelo)',
+    ],
+
     // Motor de acordes (tools/acordes, con su propio .venv). Las rutas vacías
     // usan las del propio proyecto. Admiten rutas absolutas o relativas al proyecto.
     'chords' => [
@@ -46,7 +71,7 @@ return [
         'timeout' => (int) env('CHORDS_TIMEOUT', 900),
         'stall_timeout' => (int) env('CHORDS_STALL_TIMEOUT', 300),
         // Pistas que se mezclan para analizar (sin batería ni voz).
-        'stems' => ['guitar', 'bass', 'piano', 'other'],
+        'stems' => ['guitar', 'guitar_rhythm', 'guitar_lead', 'bass', 'piano', 'other'],
         // Archivo de pesos de cada modelo (para comprobar que está descargado).
         'weights' => [
             'btc-large' => 'btc_model_large_voca.pt',
@@ -79,6 +104,8 @@ return [
         'drums' => ['label' => 'Batería', 'color' => '#E0A23A'],
         'bass' => ['label' => 'Bajo', 'color' => '#5B8DEF'],
         'guitar' => ['label' => 'Guitarra', 'color' => '#E2603F'],
+        'guitar_rhythm' => ['label' => 'Guitarra rítmica', 'color' => '#D9822B'],
+        'guitar_lead' => ['label' => 'Guitarra solista', 'color' => '#E04A5F'],
         'piano' => ['label' => 'Piano', 'color' => '#45B39D'],
         'other' => ['label' => 'Otros', 'color' => '#9B7FD1'],
         'instrumental' => ['label' => 'Instrumental', 'color' => '#7FA7C9'],

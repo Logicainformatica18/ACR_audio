@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Services\GuitarSplitter;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
@@ -18,6 +19,7 @@ class UserPreference extends Model
     protected $fillable = [
         'master_volume',
         'separation_model',
+        'guitar_split',
         'songs_sort',
         'keyboard_shortcuts',
         'chords_auto',
@@ -54,5 +56,17 @@ class UserPreference extends Model
         return $model && array_key_exists($model, config('audio.models'))
             ? $model
             : config('audio.separator.model');
+    }
+
+    /** Cómo dividir la guitarra en solista y rítmica al separar (null = no dividirla). */
+    public function effectiveGuitarSplit(): ?string
+    {
+        return GuitarSplitter::isMode($this->guitar_split) ? $this->guitar_split : null;
+    }
+
+    /** Campos que se guardan en la canción al ponerla en cola para separar. */
+    public function separationSettings(): array
+    {
+        return ['model' => $this->effectiveModel(), 'guitar_split' => $this->effectiveGuitarSplit()];
     }
 }

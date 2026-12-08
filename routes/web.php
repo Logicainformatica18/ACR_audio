@@ -3,6 +3,7 @@
 use App\Http\Controllers\ChordController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\FolderController;
+use App\Http\Controllers\GuitarController;
 use App\Http\Controllers\MixerController;
 use App\Http\Controllers\MixExportController;
 use App\Http\Controllers\SongController;
@@ -72,6 +73,11 @@ Route::middleware('auth')->group(function () {
     Route::get('songs/{song}/chords', [ChordController::class, 'index'])->whereNumber('song')->name('songs.chords.index');
     Route::post('songs/{song}/chords/analyze', [ChordController::class, 'analyze'])->whereNumber('song')->name('songs.chords.analyze');
     Route::post('songs/{song}/chords/cancel', [ChordController::class, 'cancel'])->whereNumber('song')->name('songs.chords.cancel');
+
+    // Guitarra solista / rítmica
+    Route::get('songs/{song}/guitars', [GuitarController::class, 'show'])->whereNumber('song')->name('songs.guitars.show');
+    Route::post('songs/{song}/guitars', [GuitarController::class, 'store'])->whereNumber('song')->name('songs.guitars.store');
+    Route::post('songs/{song}/guitars/cancel', [GuitarController::class, 'cancel'])->whereNumber('song')->name('songs.guitars.cancel');
     Route::patch('songs/{song}/chords/{chord}', [ChordController::class, 'update'])
         ->whereNumber(['song', 'chord'])
         ->scopeBindings()

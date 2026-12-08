@@ -4,6 +4,7 @@ namespace App\Jobs;
 
 use App\Models\Song;
 use App\Models\Track;
+use App\Services\GuitarSplitter;
 use App\Services\QueueWatchdog;
 use App\Services\Separator;
 use App\Services\Waveform;
@@ -15,6 +16,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Symfony\Component\Process\Exception\ProcessTimedOutException;
+use Symfony\Component\Process\Process;
 use Throwable;
 
 /**
@@ -43,6 +45,9 @@ class SeparateSong implements ShouldQueue
     public bool $failOnTimeout = true;
 
     public int $timeout;
+
+    /** % que se muestra: solo avanza. */
+    private int $shown = 0;
 
     public function __construct(public Song $song)
     {
@@ -102,6 +107,10 @@ class SeparateSong implements ShouldQueue
             'error' => null,
             'log' => null,
             'heartbeat_at' => now(),
+            // Las pistas se regeneran: una división de guitarra anterior ya no vale
+            // (si se pidió, se vuelve a encolar al terminar).
+            'guitar_status' => null,
+            'guitar_error' => null,
         ]);
         if ($started === 0) {
             QueueWatchdog::deleteDirectory($work);
@@ -116,77 +125,20 @@ class SeparateSong implements ShouldQueue
         $process = $separator->process($input, $disk->path($work), $model, $timeout);
 
         $log = '';
-        $shown = 0; // demucs hace varias pasadas con su propia barra: el % mostrado solo avanza
-        $lastProgressCheck = 0.0;
-        $lastActivity = microtime(true);
-        $lastBeat = 0.0;
-        $lastStatusCheck = 0.0;
-
-        // En vez de esperar a ciegas (run), se vigila el proceso: latido para el
-        // vigilante, cancelación del usuario y proceso colgado (sin salida nueva).
         try {
-            $process->start();
-            Song::whereKey($song->id)->update(['process_pid' => $process->getPid()]);
-
-            while ($process->isRunning()) {
-                $out = $process->getIncrementalOutput().$process->getIncrementalErrorOutput();
-                $now = microtime(true);
-                if ($out !== '') {
-                    $log .= $out;
-                    $lastActivity = $now;
-                    if (strlen($log) > 500_000) {
-                        $log = substr($log, -400_000);
-                    }
-                }
-                if ($now - $lastProgressCheck > 1.5) {
-                    $lastProgressCheck = $now;
-                    $percent = Separator::progressFromOutput(substr($log, -4000));
-                    if ($percent !== null && $percent > $shown) {
-                        $shown = $percent;
-                        Cache::put(self::progressKey($song->id), $shown, now()->addHours(2));
-                    }
-                }
-                if ($now - $lastBeat >= 2) {
-                    $lastBeat = $now;
-                    Song::whereKey($song->id)->update(['heartbeat_at' => now()]);
-                }
-                if ($now - $lastStatusCheck >= 1) {
-                    $lastStatusCheck = $now;
-                    $status = Song::whereKey($song->id)->value('status');
-                    if ($status !== Song::STATUS_PROCESSING) {
-                        // Cancelada (o borrada): se detiene el proceso real y se limpia.
-                        $process->stop(3);
-                        QueueWatchdog::deleteDirectory($work);
-                        Song::whereKey($song->id)->update(['process_pid' => null, 'heartbeat_at' => null]);
-                        Cache::forget(self::progressKey($song->id));
-
-                        return;
-                    }
-                }
-                if ($now - $lastActivity > $stallAfter) {
-                    $process->stop(3);
-                    QueueWatchdog::deleteDirectory($work);
-                    $this->markFailed($song, "La separación se colgó: no avanzó en {$stallAfter} s (se quedó en {$shown} %). Se detuvo el proceso. Pulsa Reintentar.", $log);
-
-                    return;
-                }
-                $process->checkTimeout();
-                usleep(250_000);
-            }
-            $log .= $process->getIncrementalOutput().$process->getIncrementalErrorOutput();
+            $result = $this->watch($process, $song, $work, $log, $stallAfter);
         } catch (ProcessTimedOutException) {
             QueueWatchdog::deleteDirectory($work);
             $this->markFailed($song, 'La separación superó el tiempo máximo ('.round($timeout / 60).' min). Puedes subir SEPARATOR_TIMEOUT en el .env.', $log);
 
             return;
         }
-        Song::whereKey($song->id)->update(['process_pid' => null]);
-
-        // Cancelada justo cuando el proceso terminaba.
-        if (Song::whereKey($song->id)->value('status') !== Song::STATUS_PROCESSING) {
+        if ($result === 'canceled') {
+            return;
+        }
+        if ($result === 'stalled') {
             QueueWatchdog::deleteDirectory($work);
-            Song::whereKey($song->id)->update(['heartbeat_at' => null]);
-            Cache::forget(self::progressKey($song->id));
+            $this->markFailed($song, "La separación se colgó: no avanzó en {$stallAfter} s (se quedó en {$this->shown} %). Se detuvo el proceso. Pulsa Reintentar.", $log);
 
             return;
         }
@@ -266,6 +218,93 @@ class SeparateSong implements ShouldQueue
         // Acordes: solo si se pidieron (esperaban a que terminara la separación).
         // Van a su propia cola ("acordes"), que avanza en paralelo.
         $song->releaseWaitingChords();
+
+        // Guitarra solista / rítmica, si se pidió: un trabajo aparte en esta misma
+        // cola. Mientras, la canción ya se puede usar con la guitarra entera.
+        if (GuitarSplitter::isMode($song->guitar_split) && $song->tracks()->where('stem', 'guitar')->exists()) {
+            SplitGuitars::enqueue($song, $song->guitar_split);
+        }
+    }
+
+    /**
+     * Ejecuta un proceso y lo vigila en vez de esperar a ciegas: latido para el
+     * vigilante, cancelación del usuario, proceso colgado (sin salida nueva) y
+     * progreso en vivo. La salida se acumula en $log.
+     *
+     * @return string 'done' (terminó: ver isSuccessful), 'canceled' (ya limpiado) o 'stalled'
+     *
+     * @throws ProcessTimedOutException
+     */
+    private function watch(Process $process, Song $song, string $work, string &$log, int $stallAfter): string
+    {
+        $lastProgressCheck = 0.0;
+        $lastActivity = microtime(true);
+        $lastBeat = 0.0;
+        $lastStatusCheck = 0.0;
+
+        $process->start();
+        Song::whereKey($song->id)->update(['process_pid' => $process->getPid()]);
+
+        while ($process->isRunning()) {
+            $out = $process->getIncrementalOutput().$process->getIncrementalErrorOutput();
+            $now = microtime(true);
+            if ($out !== '') {
+                $log .= $out;
+                $lastActivity = $now;
+                if (strlen($log) > 500_000) {
+                    $log = substr($log, -400_000);
+                }
+            }
+            if ($now - $lastProgressCheck > 1.5) {
+                $lastProgressCheck = $now;
+                $percent = Separator::progressFromOutput(substr($log, -4000));
+                // demucs hace varias pasadas con su propia barra: el % mostrado solo avanza
+                if ($percent !== null && $percent > $this->shown) {
+                    $this->shown = $percent;
+                    Cache::put(self::progressKey($song->id), $this->shown, now()->addHours(2));
+                }
+            }
+            if ($now - $lastBeat >= 2) {
+                $lastBeat = $now;
+                Song::whereKey($song->id)->update(['heartbeat_at' => now()]);
+            }
+            if ($now - $lastStatusCheck >= 1) {
+                $lastStatusCheck = $now;
+                if (Song::whereKey($song->id)->value('status') !== Song::STATUS_PROCESSING) {
+                    // Cancelada (o borrada): se detiene el proceso real y se limpia.
+                    $process->stop(3);
+                    $this->cleanUpCanceled($song, $work);
+
+                    return 'canceled';
+                }
+            }
+            if ($now - $lastActivity > $stallAfter) {
+                $process->stop(3);
+                Song::whereKey($song->id)->update(['process_pid' => null]);
+
+                return 'stalled';
+            }
+            $process->checkTimeout();
+            usleep(250_000);
+        }
+        $log .= $process->getIncrementalOutput().$process->getIncrementalErrorOutput();
+        Song::whereKey($song->id)->update(['process_pid' => null]);
+
+        // Cancelada justo cuando el proceso terminaba.
+        if (Song::whereKey($song->id)->value('status') !== Song::STATUS_PROCESSING) {
+            $this->cleanUpCanceled($song, $work);
+
+            return 'canceled';
+        }
+
+        return 'done';
+    }
+
+    private function cleanUpCanceled(Song $song, string $work): void
+    {
+        QueueWatchdog::deleteDirectory($work);
+        Song::whereKey($song->id)->update(['process_pid' => null, 'heartbeat_at' => null]);
+        Cache::forget(self::progressKey($song->id));
     }
 
     /** Se llama si el trabajo lanza una excepción no controlada o supera el tiempo. */

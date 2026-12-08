@@ -64,6 +64,13 @@ class MixerController extends Controller
             // Mezclas guardadas y archivos exportados de esta canción.
             'mixes' => $song->mixes()->get()->map(fn ($m) => $m->toClient())->values(),
             'exports' => $song->exports()->with('song')->get()->map(fn ($e) => $e->toClient())->values(),
+            // Guitarra solista / rítmica: estado, si se puede pedir y con qué opción.
+            'guitar' => [
+                'state' => $song->guitarState(),
+                'can_split' => $song->canSplitGuitars(),
+                'modes' => GuitarController::modes(),
+                'default_mode' => $prefs->effectiveGuitarSplit() ?? 'becruily',
+            ],
         ]);
     }
 
