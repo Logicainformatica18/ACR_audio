@@ -28,6 +28,7 @@ Set-Location -LiteralPath $PSScriptRoot
 try { [Console]::OutputEncoding = [Text.Encoding]::UTF8 } catch {}
 $Raiz = $PSScriptRoot
 $TorchVersion = '2.11.0'
+$TorchVisionVersion = '0.26.0'  # la que corresponde a torch 2.11 (tools\separador\constraints.txt)
 $Resumen = New-Object System.Collections.Generic.List[string]
 $AMano = New-Object System.Collections.Generic.List[string]
 
@@ -218,14 +219,22 @@ function NuevoVenv($motor) {
 function InstalarTorch($py, $conAudio) {
     $idx = if ($Gpu) { 'https://download.pytorch.org/whl/cu128' } else { 'https://download.pytorch.org/whl/cpu' }
     $paquetes = @("torch==$TorchVersion")
-    if ($conAudio) { $paquetes += "torchaudio==$TorchVersion" }
+    # torchvision también desde aquí: si no, una dependencia lo trae de PyPI y
+    # arrastra otra versión de torch sin CUDA.
+    if ($conAudio) { $paquetes += "torchaudio==$TorchVersion", "torchvision==$TorchVisionVersion" }
     $tipo = if ($Gpu) { 'CUDA 12.8, unos 3 GB' } else { 'procesador, unos 300 MB' }
     Paso "Instalando $($paquetes -join ' y ') ($tipo)" { & $py -m pip install @paquetes --index-url $idx --disable-pip-version-check } 'revisa tu conexión y el espacio libre en disco (hacen falta unos 10 GB en total) y vuelve a ejecutar instalar.bat.'
 }
 
-function EstadoTorch($py) {
-    $r = (& $py -c 'import torch; print(torch.__version__, ''GPU'' if torch.cuda.is_available() else ''procesador'')') 2>$null
-    return "$r".Trim()
+function EstadoTorch($py, $motor) {
+    $r = "$((& $py -c 'import torch; print(torch.__version__, ''GPU'' if torch.cuda.is_available() else ''procesador'')') 2>$null)".Trim()
+    if (-not $r) {
+        Detener "torch no funciona en tools\$motor" "borra la carpeta tools\$motor\.venv y vuelve a ejecutar instalar.bat."
+    }
+    if ($Gpu -and $r -notmatch "^$([regex]::Escape($TorchVersion))\+cu128 GPU$") {
+        Detener "torch de tools\$motor no usa la GPU ($r)" "borra la carpeta tools\$motor\.venv y vuelve a ejecutar instalar.bat. Si se repite, actualiza el driver de NVIDIA (570 o más nuevo) o usa la opción -Cpu."
+    }
+    return $r
 }
 
 if ($Solo -in 'todo', 'separador') {
@@ -244,7 +253,7 @@ if ($Solo -in 'todo', 'separador') {
         if (-not (Test-Path "$dirModelos\$modelo")) {
             Paso "Descargando el modelo $modelo (unos 60 MB, a tools\separador\modelos)" { & "$Raiz\tools\separador\.venv\Scripts\audio-separator.exe" --download_model_only -m $modelo --model_file_dir $dirModelos } 'revisa tu conexión. Si no se puede ahora, no pasa nada: se descargará sola la primera vez que separes una canción.'
         } else { Ok "Modelo $modelo ya descargado" }
-        $t = EstadoTorch $py
+        $t = EstadoTorch $py 'separador'
         Ok "Separación lista: torch $t"
         $Resumen.Add("Separador en tools\separador (torch $t, modelo $modelo)")
     }
@@ -260,7 +269,7 @@ if ($Solo -in 'todo', 'acordes') {
         InstalarTorch $py $false
         Paso 'Instalando librosa y demás (requirements.txt)' { & $py -m pip install -r "$Raiz\tools\acordes\requirements.txt" --disable-pip-version-check } 'revisa tu conexión y vuelve a intentarlo.'
         Paso 'Descargando los modelos BTC (12 MB cada uno)' { & $py "$Raiz\tools\acordes\descargar_modelos.py" } 'revisa tu conexión y vuelve a intentarlo.'
-        $t = EstadoTorch $py
+        $t = EstadoTorch $py 'acordes'
         Ok "Acordes listos: torch $t"
         $Resumen.Add("Acordes en tools\acordes (torch $t)")
     }

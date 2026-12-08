@@ -1,4 +1,5 @@
 # Igual que requirements.txt, pero sin GPU (onnxruntime para procesador).
-# Antes: pip install torch==2.11.0 torchaudio==2.11.0 --index-url https://download.pytorch.org/whl/cpu
+# Antes: pip install torch==2.11.0 torchaudio==2.11.0 torchvision==0.26.0 --index-url https://download.pytorch.org/whl/cpu
+-c constraints.txt
 audio-separator[cpu]==0.48.0
 audioread==3.1.0

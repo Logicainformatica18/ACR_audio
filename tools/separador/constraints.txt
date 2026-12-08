@@ -1,0 +1,6 @@
+# Versiones fijas de torch: las instaladas desde el índice de PyTorch (con CUDA
+# o para procesador). Sin esto, pip podía cambiarlas por la última de PyPI, sin
+# CUDA, al instalar audio-separator (onnx2torch pide torchvision).
+torch==2.11.0
+torchaudio==2.11.0
+torchvision==0.26.0

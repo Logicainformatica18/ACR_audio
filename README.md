@@ -128,10 +128,11 @@ npm run build
 py -3.12 -m venv tools\separador\.venv
 tools\separador\.venv\Scripts\python.exe -m pip install --upgrade pip
 #    a) CON GPU NVIDIA: torch con CUDA 12.8 PRIMERO, luego el resto
-tools\separador\.venv\Scripts\python.exe -m pip install torch==2.11.0 torchaudio==2.11.0 --index-url https://download.pytorch.org/whl/cu128
+#       (requirements.txt incluye constraints.txt, que impide que se cambie torch)
+tools\separador\.venv\Scripts\python.exe -m pip install torch==2.11.0 torchaudio==2.11.0 torchvision==0.26.0 --index-url https://download.pytorch.org/whl/cu128
 tools\separador\.venv\Scripts\python.exe -m pip install -r tools\separador\requirements.txt
 #    b) SIN GPU (en lugar de a):
-#    tools\separador\.venv\Scripts\python.exe -m pip install torch==2.11.0 torchaudio==2.11.0 --index-url https://download.pytorch.org/whl/cpu
+#    tools\separador\.venv\Scripts\python.exe -m pip install torch==2.11.0 torchaudio==2.11.0 torchvision==0.26.0 --index-url https://download.pytorch.org/whl/cpu
 #    tools\separador\.venv\Scripts\python.exe -m pip install -r tools\separador\requirements-cpu.txt
 #    Modelo (opcional: si no, se descarga solo la primera vez que separas)
 tools\separador\.venv\Scripts\audio-separator.exe --download_model_only -m htdemucs_6s.yaml --model_file_dir tools\separador\modelos
@@ -315,6 +316,7 @@ Comprueba qué ve torch:
 tools\separador\.venv\Scripts\python.exe -c "import torch; print(torch.__version__, torch.cuda.is_available())"
 ```
 - Si sale `+cpu` o `False`: actualiza el **driver de NVIDIA a 570 o superior** (`nvidia-smi` muestra la versión) y reinstala el motor con `.\instalar.bat -Solo separador`.
+- Si sale otra versión sin `+cu128` (por ejemplo `2.15.0`), algún `pip install` hecho a mano la cambió. Borra `tools\separador\.venv` y ejecuta `.\instalar.bat -Solo separador`. El instalador ya fija estas versiones con `tools\separador\constraints.txt`.
 - Si sale `2.11.0+cu128 True`, todo está bien: la GPU se usa. En la ventana *1 SEPARACION* el log muestra `CUDA is available`.
 
 **Aviso de onnxruntime en el log: `Failed to load cublas64_13.dll` u «onnxruntime-gpu is built with CUDA 13.x».**
