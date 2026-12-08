@@ -106,6 +106,11 @@ class Song extends Model
         'download_then_separate',
         'download_then_chords',
         'youtube_import_id',
+        'video_status',
+        'video_file',
+        'video_size',
+        'video_height',
+        'video_error',
     ];
 
     /** El log puede ser largo: solo se envía cuando se pide expresamente. */
@@ -131,6 +136,8 @@ class Song extends Model
             'download_heartbeat_at' => 'datetime',
             'download_then_separate' => 'boolean',
             'download_then_chords' => 'boolean',
+            'video_size' => 'integer',
+            'video_height' => 'integer',
         ];
     }
 
@@ -355,6 +362,14 @@ class Song extends Model
     public function isDownloading(): bool
     {
         return in_array($this->download_status, [self::STATUS_PENDING, self::STATUS_PROCESSING], true);
+    }
+
+    /** Ruta del video en el disco "audio" (null si no tiene). Solo ids y un nombre del servidor. */
+    public function videoPath(): ?string
+    {
+        return $this->video_status === self::STATUS_READY && $this->video_file && preg_match('/^video\.(mp4|webm)$/', $this->video_file)
+            ? $this->directory().'/'.$this->video_file
+            : null;
     }
 
     /** ¿Tiene ya su audio original? (las de YouTube, solo cuando terminó la descarga) */

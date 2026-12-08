@@ -8,6 +8,9 @@ vuelve a validarlos. Escribe una línea JSON por evento en la salida estándar:
   python youtube.py info lista ID          -> {"tipo":"info", "entradas":[...]}  (sin descargar nada)
   python youtube.py descargar ID CARPETA   -> {"tipo":"progreso","pct":35,"fase":"descargando"} ...
                                               {"tipo":"fin","archivo":"original.flac", ...}
+  python youtube.py video ID CARPETA ALTO  -> solo la imagen (sin audio), H.264/mp4 de hasta ALTO px:
+                                              {"tipo":"fin","archivo":"video.mp4","alto":720,...}
+  python youtube.py tamano ID ALTO         -> {"tipo":"tamano","bytes":12345678,...}  (sin descargar nada)
   python youtube.py version                -> {"tipo":"version","yt_dlp":"...","deno":"..."}
   (si algo falla)                          -> {"tipo":"error","codigo":"privado","mensaje":"..."}  y código 1
 
@@ -175,6 +178,58 @@ def descargar(vid, carpeta):
            duracion=i.get("duration"), miniatura=miniatura(i), url=f"https://www.youtube.com/watch?v={i.get('id')}")
 
 
+def formato_video(alto):
+    """Solo imagen: H.264 en mp4 (lo reproduce cualquier navegador); si no hay, otro mp4; si no, lo que haya."""
+    return (f"bestvideo[height<={alto}][vcodec^=avc1][ext=mp4]/"
+            f"bestvideo[height<={alto}][ext=mp4]/bestvideo[height<={alto}]")
+
+
+def video(vid, carpeta, alto):
+    import yt_dlp
+
+    os.makedirs(carpeta, exist_ok=True)
+    ultimo = {"pct": -1}
+
+    def progreso(d):
+        if d.get("status") == "downloading":
+            total = d.get("total_bytes") or d.get("total_bytes_estimate") or 0
+            pct = int(d.get("downloaded_bytes", 0) * 99 / total) if total else 0
+            if pct > ultimo["pct"]:
+                ultimo["pct"] = pct
+                emitir(tipo="progreso", pct=pct, fase="descargando video")
+
+    opts = {
+        **opciones_base(),
+        "format": formato_video(alto),
+        "outtmpl": os.path.join(carpeta, "video.%(ext)s"),
+        "progress_hooks": [progreso],
+        "overwrites": True,
+    }
+    emitir(tipo="progreso", pct=0, fase="preparando")
+    with yt_dlp.YoutubeDL(opts) as ydl:
+        i = ydl.extract_info(f"https://www.youtube.com/watch?v={vid}", download=True)
+    nombre = f"video.{i.get('ext') or 'mp4'}"
+    destino = os.path.join(carpeta, nombre)
+    if not os.path.isfile(destino):
+        raise RuntimeError("La descarga terminó, pero no apareció el archivo de video.")
+    emitir(tipo="progreso", pct=100, fase="listo")
+    emitir(tipo="fin", archivo=nombre, alto=i.get("height"), vcodec=i.get("vcodec"), fps=i.get("fps"),
+           duracion=i.get("duration"), bytes=os.path.getsize(destino))
+
+
+def tamano(vid, alto):
+    """Cuánto ocuparía el video (el formato que se bajaría), sin descargarlo."""
+    import yt_dlp
+
+    with yt_dlp.YoutubeDL({**opciones_base(), "skip_download": True, "format": formato_video(alto)}) as ydl:
+        i = ydl.extract_info(f"https://www.youtube.com/watch?v={vid}", download=False)
+    tam = i.get("filesize") or i.get("filesize_approx")
+    if not tam and i.get("tbr") and i.get("duration"):
+        tam = int(i["tbr"] * 1000 / 8 * i["duration"])  # estimado por la tasa de bits
+    emitir(tipo="tamano", bytes=int(tam) if tam else None, alto=i.get("height"), vcodec=i.get("vcodec"),
+           duracion=i.get("duration"))
+
+
 def version():
     import yt_dlp.version
 
@@ -199,6 +254,10 @@ def main():
         return info_lista(a[2])
     if len(a) == 3 and a[0] == "descargar" and VIDEO_ID.match(a[1]):
         return descargar(a[1], a[2])
+    if len(a) == 4 and a[0] == "video" and VIDEO_ID.match(a[1]) and re.fullmatch(r"\d{3,4}", a[3]):
+        return video(a[1], a[2], int(a[3]))
+    if len(a) == 3 and a[0] == "tamano" and VIDEO_ID.match(a[1]) and re.fullmatch(r"\d{3,4}", a[2]):
+        return tamano(a[1], int(a[2]))
     emitir(tipo="error", codigo="enlace", mensaje="Parámetros no válidos.")
     sys.exit(2)
 

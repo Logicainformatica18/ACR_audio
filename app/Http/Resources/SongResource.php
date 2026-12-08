@@ -50,6 +50,7 @@ class SongResource extends JsonResource
             'download_progress' => (int) $this->download_progress,
             'download_error' => $this->download_error,
             'youtube_import_id' => $this->youtube_import_id,
+            'video_status' => $this->video_status,
         ];
     }
 }

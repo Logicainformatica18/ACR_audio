@@ -41,5 +41,20 @@ if (($a[0] ?? '') === 'descargar') {
         'miniatura' => 'https://i.ytimg.com/vi/'.$a[1].'/hqdefault.jpg', 'url' => 'https://www.youtube.com/watch?v='.$a[1]]);
     exit(0);
 }
+if (($a[0] ?? '') === 'video' && preg_match('/^\d{3,4}$/', $a[3] ?? '')) {
+    if ($a[1] === 'SINVIDEO000') {
+        file_put_contents($a[2].DIRECTORY_SEPARATOR.'video.mp4.part', 'medio');
+        $out(['tipo' => 'error', 'codigo' => 'no_disponible', 'mensaje' => 'El video no está disponible (borrado, oculto o aún no publicado).']);
+        exit(1);
+    }
+    $out(['tipo' => 'progreso', 'pct' => 50, 'fase' => 'descargando video']);
+    file_put_contents($a[2].DIRECTORY_SEPARATOR.'video.mp4', str_repeat('v', 2048));
+    $out(['tipo' => 'fin', 'archivo' => 'video.mp4', 'alto' => min(720, (int) $a[3]), 'vcodec' => 'avc1.64001f', 'fps' => 30, 'duracion' => 61, 'bytes' => 2048]);
+    exit(0);
+}
+if (($a[0] ?? '') === 'tamano') {
+    $out(['tipo' => 'tamano', 'bytes' => 10 * 1048576, 'alto' => (int) $a[2], 'vcodec' => 'avc1.64001f', 'duracion' => 60]);
+    exit(0);
+}
 $out(['tipo' => 'error', 'codigo' => 'enlace', 'mensaje' => 'Parámetros no válidos.']);
 exit(2);

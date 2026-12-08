@@ -192,6 +192,17 @@ Acuerdo entre BTC (vocabulario grande) y madmom CNN, reduciendo a tríadas: 79 %
 | R6 | **Cancelar** cambia el estado a `canceled`. El job lo nota en menos de 1 s, detiene el proceso real y borra lo hecho. La petición espera hasta 8 s la confirmación; si el worker no responde, hace la limpieza ella misma | Pedido: "que detenga el proceso real, no solo cambie el estado". Funciona también si el worker está muerto |
 | R7 | Los cambios de estado que compiten (empezar, terminar, cancelar) se hacen con `UPDATE … WHERE status = …` | Si el usuario cancela justo cuando el job empieza o termina, no se pisan: una canción cancelada nunca pasa a "Lista" ni a "Procesando" |
 | R8 | Borrar carpetas reintenta durante 5 s | En Windows, un proceso recién terminado tarda un momento en soltar sus archivos, y el primer borrado falla sin avisar (pasó en la prueba real) |
+
+## Video de YouTube sincronizado (08/12/2026)
+
+| # | Decisión | Por qué |
+|---|---|---|
+| V1 | Solo imagen, **H.264 en mp4** de hasta `YOUTUBE_VIDEO_QUALITY` px (720 por defecto; se redondea a 360/480/720/1080), como `video.mp4` en la carpeta de la canción | Lo reproduce cualquier navegador; el sonido ya lo da el mezclador |
+| V2 | Trabajo aparte (`DownloadYoutubeVideo`) en la cola `descargas`, después del audio, con el mismo turno y la misma espera `YOUTUBE_DELAY` | Si el video falla, la canción no falla y la separación no espera al video |
+| V3 | El **reloj del audio manda**: en cada fotograma se compara el video con `engine.now()` menos la latencia de salida; >50 ms se corrige con la velocidad (±10 %) hasta bajar de 15 ms; >0,5 s salta | Corregir con la velocidad no se nota; saltar en cada desfase pequeño daría tirones |
+| V4 | El video se sirve con `BinaryFileResponse` (Range → 206) solo al dueño | Saltar a cualquier punto sin descargarlo entero |
+| V5 | `youtube:videos --simular` pregunta el tamaño real a YouTube (el formato que se bajaría), una consulta por segundo; sin `--simular` encola | Saber el espacio antes de descargar |
+| V6 | La recuperación al arrancar el worker vuelve a encolar un video interrumpido una vez; a la segunda queda con error | Igual que el resto de pasos |
 | R9 | Mientras hay una **separación en marcha**, los acordes se analizan con la **CPU**, y si no, con la GPU | Medido: 5,0 s en CPU frente a 3,3 s en GPU para 5 minutos. Esperar a que no haya separaciones podría retrasar mucho los acordes con una cola larga. La CPU no quita GPU a la separación y apenas es más lenta |
 | R10 | **Duplicados**: mismo `original_name` y mismo `original_size` del mismo usuario → 409 `{code: "duplicate"}`. La interfaz pregunta por ese archivo (*Omitir* / *Subir de todos modos*, que reenvía con `allow_duplicate=1`) y sigue con los demás | Comparar nombre y tamaño es instantáneo y basta para un descuido como el del incidente (dos copias de la misma canción). Calcular un hash exigiría leer los 250 MB antes de subir |
 | R11 | `iniciar.bat` llama al worker con **`call php …`** | `php` de Herd es `php.bat`: sin `call`, al terminar el worker la ventana se cerraba en vez de reiniciarlo, porque un `.bat` que llama a otro sin `call` no vuelve |

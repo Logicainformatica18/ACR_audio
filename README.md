@@ -231,6 +231,7 @@ En ese caso, `instalar.bat` no instala `tools\separador`.
 | `YOUTUBE_PYTHON`, `YOUTUBE_SCRIPT` | Python y script del motor de YouTube | Vacías = los de `tools\youtube` |
 | `YOUTUBE_TIMEOUT` / `YOUTUBE_STALL_TIMEOUT` | Segundos máximos por descarga / sin avance | `1800` / `180` |
 | `YOUTUBE_DELAY` / `YOUTUBE_MAX_BATCH` | Segundos de espera entre descargas / videos máximos por importación | `8` / `1000` |
+| `YOUTUBE_VIDEO` / `YOUTUBE_VIDEO_QUALITY` | Descargar el video (sin audio) para verlo en el mezclador / alto máximo en px | `on` / `720` |
 
 Después de cambiar el `.env`, **cierra y vuelve a abrir `iniciar.bat`** para que los trabajadores lean los valores nuevos.
 

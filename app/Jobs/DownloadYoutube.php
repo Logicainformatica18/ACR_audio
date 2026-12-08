@@ -200,6 +200,8 @@ class DownloadYoutube implements ShouldQueue
         if ($song->download_then_chords) {
             $song->queueChordAnalysis(); // si se va a separar, espera a la separación
         }
+        // Y el video (solo imagen) para verlo en el mezclador, aparte: si falla, el audio sigue.
+        DownloadYoutubeVideo::enqueue($song);
     }
 
     /**
@@ -209,10 +211,19 @@ class DownloadYoutube implements ShouldQueue
      */
     private function waitTurn(Song $song): bool
     {
+        return self::waitForTurn(fn () => Song::whereKey($song->id)->where('download_status', Song::STATUS_PENDING)->exists());
+    }
+
+    /**
+     * Espera YOUTUBE_DELAY desde la última descarga (de audio o de video).
+     * `$stillWanted` se consulta cada segundo: si devuelve false, se deja de esperar.
+     */
+    public static function waitForTurn(callable $stillWanted): bool
+    {
         $until = (float) Cache::get(self::LAST_DOWNLOAD_KEY, 0) + max(0, (int) config('audio.youtube.delay', 0));
         while (($left = $until - microtime(true)) > 0) {
             usleep((int) (min(1.0, $left) * 1_000_000));
-            if (! Song::whereKey($song->id)->where('download_status', Song::STATUS_PENDING)->exists()) {
+            if (! $stillWanted()) {
                 return false;
             }
         }

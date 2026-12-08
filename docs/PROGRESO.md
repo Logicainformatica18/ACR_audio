@@ -546,6 +546,13 @@ Y un cuarto fallo, encontrado al probar: **el bucle de `iniciar.bat` nunca reini
 - **Tests:** 2 PHP nuevos (`ContinuousPlaybackTest`: la lista de la carpeta y su orden, datos de precarga solo del dueño) y 11 de JS (`continuous.test.ts`: ajustes, orden y aleatorio, mezcla heredada, curva de igual potencia, limitador con dos canciones y detección del final real). 178 PHP y 41 JS en total.
 - **No probado aún en un navegador** (el audio en vivo no se puede automatizar aquí).
 
+## Video de YouTube sincronizado ✅
+
+- Descarga del video sin audio (720p, `YOUTUBE_VIDEO` / `YOUTUBE_VIDEO_QUALITY`), visor sincronizado en el mezclador con ocultar y pantalla completa, reintento, comando `youtube:videos [--simular]` y recuperación (decisiones V1–V6). Funciona con la reproducción continua (cada página lleva su video).
+- **Espacio estimado** (`--simular`, tamaños reales de YouTube): **290,4 MB para las 25 canciones** (105,4 min). Algunas no tienen 720p en H.264 y bajan a 480p o menos.
+- **Tests:** 6 PHP (`YoutubeVideoTest`) y 6 JS (`video-sync.test.ts`). 184 PHP y 47 JS en total.
+- No probado aún en un navegador ni con una descarga real de video.
+
 ## Problemas conocidos / pendientes
 
 - **Volumen:**

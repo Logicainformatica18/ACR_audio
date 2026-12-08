@@ -95,6 +95,10 @@ return [
         'delay' => (int) env('YOUTUBE_DELAY', 8),
         // Máximo de videos que se pueden importar de una vez desde una lista.
         'max_batch' => (int) env('YOUTUBE_MAX_BATCH', 1000),
+        // Video (solo imagen) para verlo sincronizado en el mezclador. off = no se descarga.
+        'video' => ! in_array(strtolower((string) env('YOUTUBE_VIDEO', 'on')), ['off', 'false', '0', 'no'], true),
+        // Alto máximo en píxeles (360, 480, 720 o 1080).
+        'video_quality' => (int) env('YOUTUBE_VIDEO_QUALITY', 720),
     ],
 
     // Modelos que el usuario puede elegir en sus preferencias.

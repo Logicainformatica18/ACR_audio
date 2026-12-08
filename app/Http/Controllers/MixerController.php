@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Http\Requests\SaveMixerRequest;
 use App\Http\Resources\SongResource;
+use App\Jobs\DownloadYoutubeVideo;
 use App\Models\ScheduledSilence;
 use App\Models\Song;
 use App\Models\Track;
@@ -38,6 +39,8 @@ class MixerController extends Controller
             'tracks' => self::tracksPayload($song),
             // Reproducción continua: las canciones de la misma carpeta, en el orden de la lista.
             'playlist' => self::playlist($song),
+            // Video de YouTube (solo imagen) sincronizado; null si la canción se subió como archivo.
+            'video' => self::videoPayload($song),
             'preferences' => [
                 'master_volume' => $prefs->master_volume,
                 'keyboard_shortcuts' => $prefs->keyboard_shortcuts,
@@ -112,6 +115,63 @@ class MixerController extends Controller
             'duration' => $s->duration !== null ? (float) $s->duration : null,
             'separated' => $s->status === Song::STATUS_READY,
         ])->all();
+    }
+
+    /** @return array{status: ?string, url: ?string, height: ?int, error: ?string, enabled: bool}|null */
+    public static function videoPayload(Song $song): ?array
+    {
+        if (! $song->youtube_id) {
+            return null;
+        }
+        $path = $song->videoPath();
+        $ready = $path && Storage::disk('audio')->exists($path);
+
+        return [
+            'status' => $ready ? Song::STATUS_READY : ($song->video_status === Song::STATUS_READY ? null : $song->video_status),
+            'url' => $ready ? route('songs.video', $song).'?v='.($song->video_size ?? 0) : null,
+            'height' => $song->video_height,
+            'error' => $song->video_error,
+            'enabled' => (bool) config('audio.youtube.video'),
+        ];
+    }
+
+    /**
+     * Sirve el video (solo imagen). BinaryFileResponse atiende Range, así el
+     * navegador puede saltar a cualquier punto sin descargarlo entero.
+     */
+    public function video(Song $song): BinaryFileResponse
+    {
+        $this->authorize('view', $song);
+        $path = $song->videoPath();
+        $disk = Storage::disk('audio');
+        abort_unless($path && $disk->exists($path), 404);
+
+        return response()->file($disk->path($path), [
+            'Content-Type' => str_ends_with($path, '.webm') ? 'video/webm' : 'video/mp4',
+            'Cache-Control' => 'private, max-age=86400',
+            'X-Content-Type-Options' => 'nosniff',
+        ]);
+    }
+
+    /** Descarga (o reintenta) el video de una canción de YouTube. */
+    public function requestVideo(Song $song): JsonResponse
+    {
+        $this->authorize('update', $song);
+        if (! config('audio.youtube.video')) {
+            return response()->json(['message' => 'La descarga de videos está desactivada (YOUTUBE_VIDEO=off en el .env).'], 422);
+        }
+        if (! $song->youtube_id || ! $song->hasAudio()) {
+            return response()->json(['message' => 'Esta canción no viene de YouTube (o aún se descarga su audio).'], 422);
+        }
+        if (in_array($song->video_status, [Song::STATUS_PENDING, Song::STATUS_PROCESSING], true)) {
+            return response()->json(['message' => 'El video ya está en la cola de descargas.'], 422);
+        }
+        if ($song->video_status === Song::STATUS_READY) {
+            Song::whereKey($song->id)->update(['video_status' => null]); // el archivo no está: se vuelve a bajar
+        }
+        DownloadYoutubeVideo::enqueue($song->fresh());
+
+        return response()->json(['video' => self::videoPayload($song->fresh())]);
     }
 
     /** Datos de una canción para precargarla (reproducción continua), sin abrir su página. */

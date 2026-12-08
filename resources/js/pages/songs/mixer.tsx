@@ -8,6 +8,7 @@ import { GuitarSplit, type GuitarInfo } from '@/components/mixer/guitar-split';
 import { MixesPanel, type MixExportFile, type MixSettings, type SavedMix } from '@/components/mixer/mixes-panel';
 import { PlaylistPanel } from '@/components/mixer/playlist-panel';
 import { TrackLane } from '@/components/mixer/track-lane';
+import { VideoPanel, type SongVideo } from '@/components/mixer/video-panel';
 import { Button } from '@/components/ui/button';
 import { useSeparationWatch, type SeparationLive } from '@/hooks/use-separation-watch';
 import AppLayout from '@/layouts/app-layout';
@@ -39,6 +40,7 @@ import { SLIDER_MAX, sliderToVolume, volumeLabel, volumeToSlider } from '@/lib/m
 import { clamp, fmt, fmtR, parseTime } from '@/lib/mixer/time';
 import { useAutosave, type SaveStatus } from '@/lib/mixer/use-autosave';
 import { useContinuous } from '@/lib/mixer/use-continuous';
+import { VideoSync } from '@/lib/mixer/video-sync';
 import { cn } from '@/lib/utils';
 import { type BreadcrumbItem, type Song } from '@/types';
 import { Head, Link, router } from '@inertiajs/react';
@@ -93,6 +95,8 @@ interface Props {
     guitar: GuitarInfo;
     /** Canciones de la misma carpeta, en el orden de la lista (reproducción continua). */
     playlist: PlaylistItem[];
+    /** Video de YouTube sincronizado (null si la canción se subió como archivo). */
+    video: SongVideo | null;
 }
 
 let nextKey = 1;
@@ -117,6 +121,7 @@ export default function Mixer({
     exports: initialExports,
     guitar,
     playlist,
+    video,
 }: Props) {
     const breadcrumbs: BreadcrumbItem[] = [
         { title: 'Canciones', href: '/songs' },
@@ -651,9 +656,27 @@ export default function Mixer({
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [song.id]);
 
+    // ----- Video de YouTube: sigue al reloj del audio -----
+    const videoSync = useRef<VideoSync | null>(null);
+    const onVideoElement = useCallback((el: HTMLVideoElement | null) => {
+        const engine = engineRef.current;
+        if (!el) {
+            videoSync.current = null;
+            return;
+        }
+        if (videoSync.current?.video !== el) {
+            videoSync.current = new VideoSync(el, () => {
+                const ctx = engineRef.current?.ctx;
+                return ctx ? (ctx.outputLatency || 0) + (ctx.baseLatency || 0) : 0;
+            });
+        }
+        if (engine) videoSync.current.update(engine.now(), engine.playing);
+    }, []);
+
     // ----- Interfaz por fotograma: cabezales, reloj y "en silencio" -----
     const updateTimeUI = useCallback(
         (t: number) => {
+            videoSync.current?.update(t, !!engineRef.current?.playing);
             if (timeRef.current) timeRef.current.textContent = fmt(t);
             const left = (duration ? clamp(t / duration, 0, 1) * 100 : 0) + '%';
             for (const el of heads.current.values()) el.style.left = left;
@@ -871,6 +894,8 @@ export default function Mixer({
                             </Link>
                         </Button>
                     </div>
+
+                    <VideoPanel songId={song.id} video={video} onElement={onVideoElement} />
 
                     <PlaylistPanel
                         playlist={playlist}

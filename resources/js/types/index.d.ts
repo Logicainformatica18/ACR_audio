@@ -79,6 +79,8 @@ export interface Song {
     download_error: string | null;
     /** Lote de YouTube con el que se importó (lista con avance, pausa y reanudar). */
     youtube_import_id: number | null;
+    /** Video de YouTube (solo imagen): null, pending, processing, ready o failed. */
+    video_status: 'pending' | 'processing' | 'ready' | 'failed' | 'canceled' | null;
 }
 
 /** Importación de una lista de YouTube (el avance se cuenta con sus canciones). */

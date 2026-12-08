@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Jobs\AnalyzeChords;
 use App\Jobs\DownloadYoutube;
+use App\Jobs\DownloadYoutubeVideo;
 use App\Jobs\SeparateSong;
 use App\Jobs\SplitGuitars;
 use App\Models\Song;
@@ -67,6 +68,7 @@ class QueueRecovery
             $self->guitars();
             $self->chords();
             $self->downloads();
+            $self->videos();
 
             foreach ($self->report as $line) {
                 Log::info("Recuperación: {$line}");
@@ -305,6 +307,29 @@ class QueueRecovery
                 DownloadYoutube::dispatch($song);
                 $this->report[] = "«{$song->title}» (#{$song->id}): la descarga estaba en cola sin trabajo; se volvió a encolar.";
             }
+        }
+    }
+
+    // ----- Videos de YouTube -----
+
+    /** Videos que se bajaban cuando se cerró el worker, o en cola sin trabajo: se vuelven a encolar (una vez). */
+    private function videos(): void
+    {
+        $songs = Song::whereIn('video_status', [Song::STATUS_PENDING, Song::STATUS_PROCESSING])->get();
+        foreach ($songs as $song) {
+            if (QueueWatchdog::hasLiveJob(DownloadYoutubeVideo::class, $song->id)) {
+                continue;
+            }
+            QueueWatchdog::forgetJobs(DownloadYoutubeVideo::class, $song->id);
+            if ($song->video_status === Song::STATUS_PROCESSING && ! $this->firstTime('video', $song)) {
+                Song::whereKey($song->id)->update(['video_status' => Song::STATUS_FAILED, 'video_error' => 'La descarga del video se interrumpió otra vez. Pulsa Reintentar.']);
+                $this->report[] = "«{$song->title}» (#{$song->id}): el video se interrumpió otra vez; queda con error.";
+
+                continue;
+            }
+            Song::whereKey($song->id)->update(['video_status' => Song::STATUS_PENDING]);
+            DownloadYoutubeVideo::dispatch($song->fresh());
+            $this->report[] = "«{$song->title}» (#{$song->id}): se vuelve a encolar el video.";
         }
     }
 
