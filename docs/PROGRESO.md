@@ -424,8 +424,63 @@ Y un cuarto fallo, encontrado al probar: **el bucle de `iniciar.bat` nunca reini
 - **14 tests JS** sin cambios.
 - **Archivos para comparar** las dos versiones, en `storage\app\comparacion-guitarras\becruily` y `\htdemucs` (fuera de git; WAV de 24 bits): «Hotel California - guitar_lead / guitar_rhythm / guitar.wav». Se generaron sobre una copia: no se modificó ninguna canción de tu biblioteca. Puedes borrar la carpeta cuando termines de comparar (unos 600 MB).
 
+## Fase 13 — Subir el volumen: ganancia, LUFS y limitador ✅
+
+- **`tools/separador/volumen.py`** (solo numpy, scipy y soundfile; sin dependencias nuevas, V1):
+  - medición de sonoridad BS.1770 (integrada, momentánea y de corto plazo) y de pico real con x4;
+  - `--gain-lead`, `--gain-rhythm`, `--gain PISTA=DB` y `--lufs` (la ganancia se suma al objetivo);
+  - limitador de pico real a −1 dBTP (`--techo`), sin recortar, con comprobación final x16 cerca de los picos;
+  - `--medir` solo mide; salida WAV float32 o `--pcm24`.
+- **`guitarras.py`** acepta las mismas opciones: aplica el volumen a la solista y a la rítmica antes de guardarlas. Sin esas opciones hace lo mismo que antes.
+- **Mezclador web:** cada pista sube hasta **+12 dB** (la segunda mitad del deslizador, en dB y en ámbar). Con refuerzo actúa un limitador en el reproductor y la exportación queda en −1 dBTP (V7, V8). Las mezclas guardadas indican «refuerzo en N pistas».
+- **Corrección de carga de los modelos** reforzada para futuras versiones de audio-separator, con su test (G9).
+
+**Validación contra EBU Tech 3341** (señales sintetizadas tal como las define el documento; tolerancia de sonoridad ±0,1 LU, de pico real +0,2/−0,4 dB):
+
+| Señal | Esperado | Medido |
+|---|---|---|
+| Caso 1 (−23 dBFS), I / M / S, 48 kHz | −23,0 LUFS | −22,993 |
+| Caso 2 (−33 dBFS), I | −33,0 LUFS | −32,993 |
+| Caso 3 (−36/−23/−36), I | −23,0 LUFS | −23,014 |
+| Caso 4 (con −72 dBFS), I | −23,0 LUFS | −23,014 |
+| Caso 5 (−26/−20/−26), I | −23,0 LUFS | −22,979 |
+| Casos 1–5 a 44,1 kHz | igual | −22,991 / −32,991 / −23,011 / −23,011 / −22,976 |
+| Caso 6 (5.0 canales), I | −23,0 LUFS | −23,016 |
+| Caso 9, S mín. y máx. tras 3 s | −23,0 LUFS | −22,986 / −22,986 |
+| Caso 10, S máx. (peor de 20) | −23,0 LUFS | −22,993 |
+| Caso 12, M mín. y máx. tras 1 s | −23,0 LUFS | −22,960 / −22,960 |
+| Caso 13, M máx. (peor de 20) | −23,0 LUFS | −22,994 |
+| Calibración 1 kHz −18 dBFS | −18,0 LUFS | −17,993 |
+| Caso 15 (fs/4, 0°) | −6,0 dBTP | −6,021 (pico de muestra −6,02) |
+| Caso 16 (fs/4, 45°) | −6,0 dBTP | −6,019 (pico de muestra **−9,03**) |
+| Caso 17 (fs/6, 60°) | −6,0 dBTP | −6,020 (pico de muestra −7,27) |
+| Caso 18 (fs/8, 67,5°) | −6,0 dBTP | −6,020 (pico de muestra −6,71) |
+| Caso 19 (fs/4, 45°, 1,41) | +3,0 dBTP | +2,986 (pico de muestra −0,03) |
+| Casos 20–23 (desfases 0–3) | 0,0 dBTP | −0,132 / −0,130 / −0,133 / −0,130 |
+
+- Una amplitud de 0,5 son −6,021 dBFS exactos: en los casos 15–19 el error real es de 0,000–0,014 dB.
+- En los casos 20–23 los cuatro desfases dan lo mismo, y el desfase 0 coincide con su pico de muestra (−0,13): la diferencia con 0,0 viene del filtro con que sinteticé la señal, no de la medición.
+- Casos 7 y 8: son grabaciones reales que la EBU distribuye en un ZIP, y su web devolvió 403 (prohibido) a la descarga. No se pudieron probar.
+- **Comparación con pyloudnorm 0.2.0** (instalado en un entorno temporal aparte, no en el del separador): con su filtro exacto (`DeMan`) la diferencia es **0,000 LU** en todas las señales; con su filtro por defecto, +0,04 LU (es una aproximación del filtro K). Casos 1, 3, 5 y ruido rosa con golpes, a 48 y 44,1 kHz.
+- Los casos 15–19 también se comprueban en el limitador del navegador (TypeScript).
+
+**Prueba con «Hotel California»** (6:31) en la RTX 5060 Ti:
+
+| Prueba | Resultado (verificado aparte con pyloudnorm y con x16 en toda la pista) | Tiempo |
+|---|---|---|
+| `guitarras.py … --pcm24 --gain-lead 6 --gain-rhythm 3` | Solista −16,46 → −10,56 LUFS, pico real −1,00 dBTP (el limitador bajó hasta 2,3 dB). Rítmica −24,04 → −21,04 LUFS, −3,61 dBTP (no hizo falta limitar). WAV 24 bits, ninguna muestra a 0 dBFS | 106,6 s en total: guitarras 37,8 s y solista/rítmica 41,7 s en **CUDA con fp16**; volumen 25,8 s en el **procesador** |
+| `volumen.py` solista y rítmica `--lufs -14` | −14,00 y −14,02 LUFS; picos −2,26 y −1,00 dBTP (la rítmica necesitó +10,2 dB y el limitador bajó hasta 4,7 dB). WAV float32 | 38,4 s las dos pistas (procesador) |
+
+- **Tests:** 27 de Python (`python -m unittest discover -s tools/separador/tests`, 23 de volumen y 4 de carga de modelos), **138 PHP** (refuerzo de hasta +12 dB aceptado y más de +12 rechazado) y **30 JS** (16 nuevos: deslizador, compresor, pico real, limitador y exportación).
+- **Compresor del navegador medido en Chrome 158** con OfflineAudioContext: apagado, la salida es idéntica a la entrada (solo 6 ms de retardo); encendido, +12 dB salen a −1,01 dBFS y +18 dB a −0,77.
+
 ## Problemas conocidos / pendientes
 
+- **Volumen:**
+  - **El limitador del reproductor es aproximado** (el compresor del navegador): con refuerzos grandes los picos pueden quedar algo por encima de −1 dB, aunque no satura. El archivo exportado sí queda en −1 dBTP exacto.
+  - **Refuerzo y limitador cambian el sonido:** con +12 dB en una pista fuerte, el limitador puede bajar los picos varios dB. Para practicar suele bastar con +3 a +6 dB.
+  - **El volumen se calcula en el procesador** (unos 13–19 s por pista de 6,5 min), no en la GPU.
+  - **Un fallo puntual de la GPU** («Memory allocation failure») ocurrió una vez con solo 4,9 GB de RAM libre en el sistema. Al repetir funcionó. Si se repite, cierra programas o usa `--lote 1`.
 - **Guitarra solista / rítmica:**
   - **Calidad:** el modelo de listra92 tiene un SDR de 3,2 dB según su autor, bastante más bajo que los de voz o batería. Donde las dos guitarras tocan parecido, algo de una se oye en la otra.
   - **Por paneo:** solo funciona si la mezcla abre las rítmicas a los lados. Si todo va al centro, la «rítmica» queda casi vacía.

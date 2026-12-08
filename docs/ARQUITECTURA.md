@@ -34,6 +34,7 @@ lang/es/                              mensajes de Laravel en español
 resources/js/
   lib/navigation.ts                   menú lateral
   lib/mixer/export.ts                 exportar mezcla: plan, nombre, render offline, anti-saturación, WAV
+  lib/mixer/limiter.ts                refuerzo hasta +12 dB: deslizador, compresor del reproductor y limitador de pico real
   lib/mixer/chords.ts                 acordes: tipos, búsqueda del actual, consulta del avance
   components/mixer/chord-*.tsx        fila de acordes, vista ampliada, hoja y ventana de corrección
   pages/…                             páginas React (Inertia)
@@ -43,7 +44,9 @@ tools/acordes/                        motor de acordes en Python (con su propio 
   descargar_modelos.py                descarga y verifica los pesos (SHA-256) a modelos/
   instalar.bat, requirements.txt      instalación del entorno
 tools/separador/                      motor de separación: requirements.txt / requirements-cpu.txt / constraints.txt
-  guitarras.py                        guitarra solista / rítmica (becruily + listra92, o paneo; ver DECISIONES G1-G8)
+  guitarras.py                        guitarra solista / rítmica (becruily + listra92, o paneo; ver DECISIONES G1-G9)
+  volumen.py                          ganancia, LUFS (BS.1770) y limitador de pico real (ver DECISIONES V1-V8)
+  tests/                              tests de Python: carga de los modelos y medición/limitador contra EBU Tech 3341
                                       (.venv y modelos/ fuera de git; los crea instalar.bat)
 tools/youtube/                        motor de YouTube (yt-dlp + Deno, con su propio .venv)
 database/seeders/DemoUserSeeder.php   usuario demo (solo APP_ENV=local)
@@ -255,7 +258,8 @@ GET /songs/{id}  (MixerController@show, policy view, solo canciones "ready")
 
 Navegador (pages/songs/mixer.tsx + lib/mixer/engine.ts)
   1. por cada pista (2 a la vez): fetch(url) con % → decodeAudioData → AudioBuffer
-  2. AudioContext → GainNode por pista → GainNode general → altavoces
+  2. AudioContext → GainNode por pista → GainNode general → compresor (limitador) → altavoces
+     (volumen por pista 0 a 3,981 = +12 dB; el compresor solo actúa si alguna pasa de 1, ver DECISIONES V8)
   3. reproducir: un AudioBufferSourceNode por pista, todos con el mismo start(when, offset)
   4. mute/solo/volumen/silencios: setTargetAtTime() sobre la ganancia de cada pista
      (los silencios se agendan por adelantado en el tiempo del AudioContext)
@@ -288,7 +292,8 @@ Navegador (lib/mixer/export.ts)
   2. renderMix: OfflineAudioContext con el mismo grafo del reproductor
      (ganancia por pista → general; silencios con setTargetAtTime y SILENCE_TAU)
      · progreso: suspend() cada 5 % · Cancelar: AbortSignal
-  3. pico > 0,98 → ganancia común 0,97/pico (antiClipGain) → encodeWav (PCM 16 bits)
+  3. con refuerzo (+dB): limitador de pico real a -1 dBTP (applyBoostLimiter → limitTruePeak)
+     pico > 0,98 → ganancia común 0,97/pico (antiClipGain) → encodeWav (PCM 16 bits)
   4. POST /songs/{id}/exports (multipart: file, format, name, range, gain_applied, mix_id)
 
 Servidor (MixExportController@store, policy de la canción)
@@ -346,9 +351,10 @@ Servidor (MixExportController@store, policy de la canción)
 
 ## Tests
 
-- `php artisan test`: 137 tests. Usan SQLite en memoria, un disco `audio` falso (`Storage::fake` en `tests/TestCase.php`), cola `sync` con `SEPARATOR_BIN` en una ruta inexistente y `SEPARATOR_AUTO_DOWNLOAD=false`, `CHORDS_PYTHON` apuntando a una ruta inexistente y `withoutVite()`.
+- `php artisan test`: 138 tests. Usan SQLite en memoria, un disco `audio` falso (`Storage::fake` en `tests/TestCase.php`), cola `sync` con `SEPARATOR_BIN` en una ruta inexistente y `SEPARATOR_AUTO_DOWNLOAD=false`, `CHORDS_PYTHON` apuntando a una ruta inexistente y `withoutVite()`.
 - El job de acordes se prueba con un **motor falso en PHP** (`tests/Fixtures/fake_chords_*.php`) que imprime los mismos eventos JSON. La guitarra solista / rítmica, con `tests/Fixtures/fake_guitars.php` (escribe las dos pistas o falla si la entrada contiene «FALLA»).
-- `npm run test:js`: 14 tests de vitest (`resources/js/lib/mixer/export.test.ts`) sobre qué entra en la mezcla exportada, volúmenes, silencios, nombres, anti-saturación y el WAV.
+- `npm run test:js`: 30 tests de vitest. `export.test.ts`: qué entra en la mezcla exportada, volúmenes, silencios, nombres, anti-saturación, el WAV y cuándo actúa el limitador. `limiter.test.ts`: deslizador de refuerzo, compresor, pico real (casos 15-19 de EBU Tech 3341) y limitador.
+- Python (con el Python del separador): `python -m unittest discover -s tools/separador/tests`. 27 tests: los modelos de guitarra cargan completos con la audio-separator instalada (se saltan si no están descargados) y la sonoridad, el pico real y el limitador contra las señales de EBU Tech 3341. Si pyloudnorm está instalado, compara también con él.
 - **Nunca** tocan la base `audio`, los archivos reales, el audio-separator ni el motor de acordes real.
 
 ## Autenticación

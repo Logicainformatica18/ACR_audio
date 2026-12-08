@@ -19,6 +19,9 @@ Pasos:
 Salida: guitar_lead.wav y guitar_rhythm.wav (WAV float32; --pcm24 para 24 bits; --formato FLAC).
 Con --guardar-guitarra también guitar.wav (todas las guitarras del paso 1).
 
+Volumen (opcional, ver volumen.py): --gain-lead 6 --gain-rhythm 3, --lufs -14,
+--techo -1 (pico real máximo). Tras subir la ganancia siempre actúa el limitador.
+
 Los modelos usan la clase MelBandRoformer de audio-separator 0.48.0 (fijado en
 requirements.txt) con una inferencia por chunks igual a la de
 Music-Source-Separation-Training (ZFTurbo), con la que se entrenaron. Ver
@@ -139,22 +142,11 @@ def cargar_modelo(clave: str, carpeta: Path, descargar: bool, device):
     """
     import torch
     import yaml
-    import audio_separator.separator.uvr_lib_v5.roformer.mel_band_roformer as mbr
 
     ckpt, ruta_yaml = asegurar_modelo(clave, carpeta, descargar)
     with open(ruta_yaml, encoding="utf-8") as f:
         cfg = yaml.load(f, Loader=yaml.FullLoader)
-
-    aceptados = set(inspect.signature(mbr.MelBandRoformer.__init__).parameters) - {"self"}
-    args = {k: v for k, v in cfg["model"].items() if k in aceptados}
-    mlp = args.get("mlp_expansion_factor", 4)
-
-    original = mbr.MaskEstimator
-    mbr.MaskEstimator = lambda **kw: original(**kw, mlp_expansion_factor=mlp)
-    try:
-        modelo = mbr.MelBandRoformer(**args)
-    finally:
-        mbr.MaskEstimator = original
+    modelo = construir_modelo(cfg)
 
     pesos = torch.load(ckpt, map_location="cpu", weights_only=True)
     if isinstance(pesos, dict) and "state_dict" in pesos:
@@ -167,6 +159,38 @@ def cargar_modelo(clave: str, carpeta: Path, descargar: bool, device):
             f"(¿otra versión que 0.48.0?): {str(e)[:300]}"
         ) from e
     return modelo.to(device).eval(), cfg
+
+
+def construir_modelo(cfg: dict):
+    """MelBandRoformer de audio-separator con los parámetros del .yaml (pesos sin cargar).
+
+    El parche es temporal y solo afecta a este proceso: audio-separator no se
+    modifica en disco. Si una versión futura ya pasa mlp_expansion_factor, el
+    valor del .yaml sigue mandando (no se pasa dos veces).
+    """
+    try:
+        import audio_separator.separator.uvr_lib_v5.roformer.mel_band_roformer as mbr
+    except ImportError as e:
+        raise Error(
+            "Esta versión de audio-separator no trae MelBandRoformer donde se esperaba "
+            f"(probado con 0.48.0, la de requirements.txt): {e}"
+        ) from e
+
+    aceptados = set(inspect.signature(mbr.MelBandRoformer.__init__).parameters) - {"self"}
+    args = {k: v for k, v in cfg["model"].items() if k in aceptados}
+    mlp = cfg["model"].get("mlp_expansion_factor", 4)
+
+    original = mbr.MaskEstimator
+    mbr.MaskEstimator = lambda **kw: original(**{**kw, "mlp_expansion_factor": mlp})
+    try:
+        return mbr.MelBandRoformer(**args)
+    except TypeError as e:
+        raise Error(
+            "La versión instalada de audio-separator cambió MelBandRoformer o MaskEstimator "
+            f"(probado con 0.48.0, la de requirements.txt): {e}"
+        ) from e
+    finally:
+        mbr.MaskEstimator = original
 
 
 def separar(modelo, cfg, audio, device, fp16: bool, solapes: int, lote: int, avance) -> "np.ndarray":
@@ -288,7 +312,14 @@ def main() -> int:
     p.add_argument("--sin-fp16", action="store_true", help="calcular en float32 (más VRAM y más lento)")
     p.add_argument("--cpu", action="store_true", help="usar el procesador aunque haya GPU")
     p.add_argument("--guardar-guitarra", action="store_true", help="guardar también guitar.wav (todas las guitarras)")
+    import volumen
+
+    volumen.agregar_opciones(p)  # --gain-lead, --gain-rhythm, --gain PISTA=DB, --lufs, --techo
     a = p.parse_args()
+    try:
+        ganancias = volumen.ganancias_por_pista(a)
+    except volumen.Error as e:
+        raise Error(str(e)) from e
 
     if a.guitarra == "htdemucs" and not a.pista_guitarra:
         raise Error("Con --guitarra htdemucs hay que indicar --pista-guitarra (la guitarra que generó htdemucs_6s).")
@@ -353,6 +384,24 @@ def main() -> int:
     archivos = {"guitar_lead": solista, "guitar_rhythm": ritmica}
     if a.guardar_guitarra:
         archivos["guitar"] = guitarras
+    # 3b. Volumen (opcional): ganancia y/o LUFS, y limitador de pico real.
+    informe_volumen = {}
+    if volumen.volumen_pedido(a):
+        t = time.perf_counter()
+        for nombre in list(archivos):
+            if nombre not in ganancias and a.lufs is None:
+                continue  # sin cambios para esta pista
+            try:
+                archivos[nombre], info = volumen.procesar(
+                    archivos[nombre], SAMPLE_RATE, ganancias.get(nombre, 0.0), a.lufs, a.techo, a.sobremuestreo)
+            except volumen.Error as e:
+                raise Error(f"{nombre}: {e}") from e
+            informe_volumen[nombre] = info
+            log(f"  Volumen {nombre}: {info['lufs_antes']} -> {info['lufs_despues']} LUFS, "
+                f"{info['ganancia_db']:+.2f} dB, pico real {info['pico_real_despues_dbtp']} dBTP "
+                f"(limitador -{info['reduccion_limitador_db']:.2f} dB)")
+        tiempos["volumen"] = round(time.perf_counter() - t, 1)
+
     salida = {}
     for nombre, audio in archivos.items():
         ruta = a.salida / f"{nombre}.{ext}"
@@ -365,6 +414,7 @@ def main() -> int:
     log("RESULTADO " + json.dumps({
         "archivos": salida, "device": device.type, "gpu": nombre_device, "fp16": fp16,
         "guitarra": a.guitarra, "modo": a.modo, "segundos": tiempos,
+        **({"volumen": informe_volumen} if informe_volumen else {}),
     }, ensure_ascii=False))
     return 0
 

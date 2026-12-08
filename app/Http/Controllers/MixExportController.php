@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\Mix;
 use App\Models\MixExport;
 use App\Models\Song;
+use App\Models\TrackSetting;
 use App\Services\Separator;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -160,7 +161,7 @@ class MixExportController extends Controller
             'settings.master' => ['required_with:settings', 'numeric', 'between:0,1'],
             'settings.tracks' => ['required_with:settings', 'array', 'max:20'],
             'settings.tracks.*.id' => ['required', 'integer', 'in:'.implode(',', $trackIds ?: [0])],
-            'settings.tracks.*.volume' => ['required', 'numeric', 'between:0,1'],
+            'settings.tracks.*.volume' => ['required', 'numeric', 'between:0,'.TrackSetting::MAX_VOLUME],
             'settings.tracks.*.muted' => ['required', 'boolean'],
             'settings.tracks.*.solo' => ['required', 'boolean'],
             'settings.silences' => ['present_with:settings', 'array', 'max:500'],

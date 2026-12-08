@@ -22,6 +22,7 @@ import {
 import { computeEnvelope, isAudible, loadTrack, mergedSilences, MixerEngine, type MixTrackState, type Silence } from '@/lib/mixer/engine';
 import {
     antiClipGain,
+    applyBoostLimiter,
     buildMixPlan,
     describeMix,
     encodeWav,
@@ -31,6 +32,7 @@ import {
     type ExportFormat,
     type PlanInput,
 } from '@/lib/mixer/export';
+import { SLIDER_MAX, sliderToVolume, volumeLabel, volumeToSlider } from '@/lib/mixer/limiter';
 import { clamp, fmt, fmtR, parseTime } from '@/lib/mixer/time';
 import { useAutosave, type SaveStatus } from '@/lib/mixer/use-autosave';
 import { cn } from '@/lib/utils';
@@ -346,6 +348,7 @@ export default function Mixer({
         try {
             const rendered = await renderMix(plan, buffers, (pct) => setExportProgress({ phase: 'render', pct }), abort.signal);
             const channels = [rendered.getChannelData(0), rendered.getChannelData(1)];
+            const limited = applyBoostLimiter(plan, channels, rendered.sampleRate);
             const gain = antiClipGain(peakOf(channels));
             const wav = encodeWav(channels, rendered.sampleRate, gain);
             const form = new FormData();
@@ -370,7 +373,9 @@ export default function Mixer({
             });
             setExportsList((l) => [data.export, ...l]);
             setExportOpen(false);
-            toast.success(`Exportada: ${data.export.name}.${data.export.format}${gain < 0.999 ? ' (volumen ajustado para no saturar)' : ''}`);
+            toast.success(
+                `Exportada: ${data.export.name}.${data.export.format}${gain < 0.999 ? ' (volumen ajustado para no saturar)' : ''}${limited > 0.05 ? ` (limitador: picos bajados hasta ${limited.toFixed(1).replace('.', ',')} dB)` : ''}`,
+            );
             // La descarga empieza sola.
             const a = document.createElement('a');
             a.href = data.export.download_url;
@@ -443,6 +448,8 @@ export default function Mixer({
         const parts = [desc.charAt(0).toUpperCase() + desc.slice(1)];
         if (s.silences.length) parts.push(`${s.silences.length} silencio${s.silences.length > 1 ? 's' : ''}`);
         if (s.range) parts.push(`tramo ${fmt(s.range.start)}–${fmt(s.range.end)}`);
+        const boosted = s.tracks.filter((t) => t.volume > 1.0005).length;
+        if (boosted) parts.push(`refuerzo en ${boosted} pista${boosted > 1 ? 's' : ''}`);
         parts.push(`volumen general ${Math.round(s.master * 100)} %`);
         return parts.join(' · ');
     };
@@ -951,14 +958,19 @@ export default function Mixer({
                                             <input
                                                 type="range"
                                                 min={0}
-                                                max={1}
+                                                max={SLIDER_MAX}
                                                 step={0.01}
-                                                value={t.volume}
-                                                onChange={(e) => updateTrack(t.id, { volume: +e.target.value })}
+                                                value={volumeToSlider(t.volume)}
+                                                onChange={(e) => updateTrack(t.id, { volume: +sliderToVolume(+e.target.value).toFixed(3) })}
+                                                onDoubleClick={() => updateTrack(t.id, { volume: 1 })}
+                                                aria-valuetext={volumeLabel(t.volume)}
+                                                title="Hasta 100 %: volumen normal. Más a la derecha: refuerzo hasta +12 dB (con limitador). Doble clic: 100 %."
                                                 className="w-full accent-[var(--mx-accent)]"
                                             />
-                                            <span className="text-muted-foreground w-9 text-right text-xs tabular-nums">
-                                                {Math.round(t.volume * 100)}%
+                                            <span
+                                                className={`w-12 text-right text-xs whitespace-nowrap tabular-nums ${t.volume > 1.0005 ? 'font-medium text-amber-700 dark:text-amber-400' : 'text-muted-foreground'}`}
+                                            >
+                                                {volumeLabel(t.volume)}
                                             </span>
                                         </label>
                                     </div>

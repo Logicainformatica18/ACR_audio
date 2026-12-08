@@ -1,4 +1,5 @@
-import { antiClipGain, buildMixPlan, describeMix, encodeWav, peakOf, suggestName, type PlanInput } from '@/lib/mixer/export';
+import { antiClipGain, applyBoostLimiter, buildMixPlan, describeMix, encodeWav, peakOf, suggestName, type PlanInput } from '@/lib/mixer/export';
+import { truePeakDb } from '@/lib/mixer/limiter';
 import { describe, expect, it } from 'vitest';
 
 /** Canción separada: Voz(1), Batería(2), Bajo(3), Guitarra(4) y la Original(9) oculta. */
@@ -67,6 +68,28 @@ describe('volúmenes', () => {
         expect(plan.tracks.find((t) => t.id === 1)?.volume).toBe(0.4);
         expect(plan.tracks.find((t) => t.id === 2)?.volume).toBe(1);
         expect(plan.master).toBe(0.9);
+    });
+
+    it('el limitador solo entra si una pista que SUENA pasa de 0 dB', () => {
+        const i = input();
+        expect(buildMixPlan(i).limit).toBe(false);
+        i.mix[0].volume = 2; // voz +6 dB
+        expect(buildMixPlan(i).limit).toBe(true);
+        i.mix[0].muted = true; // si no suena, no cuenta
+        expect(buildMixPlan(i).limit).toBe(false);
+    });
+
+    it('con refuerzo, la mezcla exportada no pasa de -1 dBTP; sin él no se toca', () => {
+        const sr = 48000;
+        const loud = () => [0, 1].map(() => Float32Array.from({ length: sr }, (_, k) => 1.8 * Math.sin((2 * Math.PI * 440 * k) / sr)));
+        const i = input();
+        const plain = loud();
+        expect(applyBoostLimiter(buildMixPlan(i), plain, sr)).toBe(0);
+        expect(peakOf(plain)).toBeCloseTo(1.8, 3);
+        i.mix[0].volume = 2;
+        const boosted = loud();
+        expect(applyBoostLimiter(buildMixPlan(i), boosted, sr)).toBeGreaterThan(5);
+        expect(truePeakDb(boosted, 16)).toBeLessThanOrEqual(-0.99);
     });
 });
 

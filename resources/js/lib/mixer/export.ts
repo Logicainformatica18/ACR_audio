@@ -5,8 +5,10 @@
  * que el reproductor (engine.ts): una ganancia por pista con su volumen, la
  * ganancia general, y los silencios programados con las mismas rampas
  * setTargetAtTime(constante SILENCE_TAU). Así suena igual que en el mezclador.
+ * Con refuerzo (+dB) se limita el pico real a -1 dBTP (applyBoostLimiter).
  */
 import { isAudible, mergedSilences, SILENCE_TAU, type MixTrackState, type Silence } from '@/lib/mixer/engine';
+import { limitTruePeak, needsLimiter } from '@/lib/mixer/limiter';
 
 export type ExportFormat = 'wav' | 'flac' | 'mp3';
 
@@ -41,6 +43,8 @@ export interface MixPlan {
     master: number;
     start: number;
     end: number;
+    /** Alguna pista suena por encima de 0 dB: al renderizar se aplica el limitador de pico real. */
+    limit: boolean;
 }
 
 /**
@@ -63,7 +67,7 @@ export function buildMixPlan(input: PlanInput): MixPlan {
                 .filter((r) => r.end - r.start > 0.001),
         }));
 
-    return { tracks, master: input.master, start, end };
+    return { tracks, master: input.master, start, end, limit: needsLimiter(tracks.map((t) => t.volume)) };
 }
 
 const lowerFirst = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
@@ -95,6 +99,15 @@ export function suggestName(title: string, input: PlanInput): string {
     const plan = buildMixPlan(input);
     const isRange = input.range && (plan.start > 0.05 || plan.end < input.duration - 0.05);
     return `${title} - ${describeMix(input)}${isRange ? ` (${fmtFile(plan.start)}-${fmtFile(plan.end)})` : ''}`;
+}
+
+/**
+ * Con refuerzo (pistas por encima de 0 dB) limita el pico real de la mezcla
+ * renderizada a -1 dBTP. Devuelve los dB que bajó en el pico más fuerte (0 = nada).
+ * En el reproductor el mismo papel lo hace el compresor del navegador.
+ */
+export function applyBoostLimiter(plan: MixPlan, channels: Float32Array[], sampleRate: number): number {
+    return plan.limit ? limitTruePeak(channels, sampleRate) : 0;
 }
 
 /**

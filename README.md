@@ -6,7 +6,7 @@ Aplicación web que se instala **en tu propio PC con Windows** para practicar m�
 - **Separa las pistas con IA**: voz, batería, bajo, guitarra, piano y otros (modelo `htdemucs_6s`).
 - **Divide la guitarra en solista y rítmica** (modelos Mel-Band Roformer de becruily y listra92), por ejemplo para tocar el solo encima de la canción.
 - **Detecta los acordes** y la tonalidad, y los muestra sincronizados mientras suena la canción. Puedes corregirlos a mano.
-- **Mezclador**: silenciar (M), dejar sola (S) o bajar cada pista, y programar silencios por tiempo. Todo se guarda solo.
+- **Mezclador**: silenciar (M), dejar sola (S), bajar o **subir hasta +12 dB** cada pista (con limitador, sin saturar), y programar silencios por tiempo. Todo se guarda solo.
 - **Exporta la mezcla** que estás oyendo a MP3, FLAC o WAV, por ejemplo «Mi canción - sin batería.mp3».
 - **Carpetas**, arrastrar y soltar, renombrar en el sitio y deshacer.
 
@@ -398,6 +398,7 @@ iniciar.bat          Arranca los 3 trabajadores de la cola
 |---|---|
 | `php artisan usuario:crear` | Crear un usuario |
 | `php artisan test` · `npm run test:js` | Tests automáticos. Usan una base temporal en memoria: no tocan tus datos |
+| `tools\separador\.venv\Scripts\python.exe -m unittest discover -s tools\separador\tests` | Tests del motor: los modelos de guitarra cargan completos (ejecútalo tras actualizar audio-separator) y la medición de volumen contra EBU Tech 3341 |
 | `php artisan acordes:analizar` | Encolar los acordes de las canciones que no los tienen (`--todas`: todas) |
 | `php artisan ondas:calcular` | Precalcular las formas de onda que falten |
 | `php artisan youtube:actualizar` | Actualizar yt-dlp y Deno |

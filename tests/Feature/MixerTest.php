@@ -153,8 +153,23 @@ class MixerTest extends TestCase
         ])->assertUnprocessable()->assertJsonValidationErrors('silences.0.end');
 
         $this->actingAs($this->owner)->putJson($url, [
-            'tracks' => [['id' => $this->vocals->id, 'volume' => 3, 'muted' => false, 'solo' => false]],
+            'tracks' => [['id' => $this->vocals->id, 'volume' => 4.5, 'muted' => false, 'solo' => false]], // más de +12 dB
             'silences' => [['track_id' => $this->vocals->id, 'start' => 0, 'end' => 9999]],
         ])->assertUnprocessable()->assertJsonValidationErrors(['tracks.0.volume', 'silences.0.end']);
+    }
+
+    public function test_save_accepts_boost_up_to_12_db(): void
+    {
+        $this->actingAs($this->owner)->putJson("/songs/{$this->song->id}/mixer", [
+            'tracks' => [['id' => $this->vocals->id, 'volume' => 1.995, 'muted' => false, 'solo' => false]], // +6 dB
+            'silences' => [],
+        ])->assertOk();
+        $this->assertSame(1.995, $this->vocals->fresh()->setting->volume);
+
+        $this->actingAs($this->owner)->putJson("/songs/{$this->song->id}/mixer", [
+            'tracks' => [['id' => $this->vocals->id, 'volume' => 3.981, 'muted' => false, 'solo' => false]], // +12 dB
+            'silences' => [],
+        ])->assertOk();
+        $this->assertSame(3.981, $this->vocals->fresh()->setting->volume);
     }
 }

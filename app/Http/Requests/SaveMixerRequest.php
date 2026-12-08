@@ -3,6 +3,7 @@
 namespace App\Http\Requests;
 
 use App\Models\Song;
+use App\Models\TrackSetting;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Validator;
@@ -35,7 +36,7 @@ class SaveMixerRequest extends FormRequest
             'master_volume' => ['sometimes', 'numeric', 'between:0,1'],
             'tracks' => ['present', 'array', 'max:'.max(1, count($trackIds))],
             'tracks.*.id' => ['required', 'integer', 'distinct', Rule::in($trackIds)],
-            'tracks.*.volume' => ['required', 'numeric', 'between:0,1'],
+            'tracks.*.volume' => ['required', 'numeric', 'between:0,'.TrackSetting::MAX_VOLUME],
             'tracks.*.muted' => ['required', 'boolean'],
             'tracks.*.solo' => ['required', 'boolean'],
             'silences' => ['present', 'array', 'max:'.self::MAX_SILENCES],

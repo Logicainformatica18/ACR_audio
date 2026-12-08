@@ -119,8 +119,13 @@ class MixExportTest extends TestCase
         $bad['silences'][0]['end'] = 5;
         $this->actingAs($this->user)->postJson("/songs/{$this->song->id}/mixes", ['name' => 'x', 'settings' => $bad])->assertUnprocessable();
         $bad = $settings;
-        $bad['tracks'][0]['volume'] = 3;
+        $bad['tracks'][0]['volume'] = 4.5; // más de +12 dB
         $this->actingAs($this->user)->postJson("/songs/{$this->song->id}/mixes", ['name' => 'x', 'settings' => $bad])->assertUnprocessable();
+        $boost = $settings;
+        $boost['tracks'][1]['volume'] = 3.981; // +12 dB: se permite (refuerzo con limitador)
+        $boostId = $this->actingAs($this->user)->postJson("/songs/{$this->song->id}/mixes", ['name' => 'Guitarra +12', 'settings' => $boost])
+            ->assertCreated()->assertJsonPath('mix.settings.tracks.1.volume', 3.981)->json('mix.id');
+        $this->actingAs($this->user)->deleteJson("/songs/{$this->song->id}/mixes/{$boostId}")->assertOk();
 
         // Solo el dueño.
         $other = User::factory()->create();

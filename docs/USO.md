@@ -18,7 +18,7 @@ Cómo se usa la aplicación una vez instalada. Para instalarla y arrancarla, mir
 5. Si una canción se queda mucho rato "En cola", comprueba que la ventana de `iniciar.bat` está abierta.
 6. Pulsa **Abrir mezclador** (cualquier canción se puede abrir). Si no está separada, verás una sola pista, **Original**, y un botón **Separar pistas**. Si está separada, verás sus pistas, y con **Mostrar la pista original para comparar** aparece también la Original. Las pistas se cargan solas y luego puedes:
    - **▶** reproducir o pausar (o la barra espaciadora), y **⏮** volver al inicio.
-   - **M** para silenciar una pista y **S** para escuchar solo esa (puedes combinar varias S). También el control de volumen de cada pista y el volumen general.
+   - **M** para silenciar una pista y **S** para escuchar solo esa (puedes combinar varias S). También el control de volumen de cada pista (hasta +12 dB, ver [Subir el volumen](#subir-el-volumen-de-una-pista)) y el volumen general.
    - **Clic** sobre una onda para saltar a ese momento.
    - **Arrastrar** sobre una onda para programar un silencio en esa pista. También puedes escribir los tiempos en "Silencios programados"; el botón *Ahora* pone el momento actual. La × de cada silencio lo quita.
    - Teclas **1** a **9** para silenciar cada pista e **Inicio** para volver al principio.
@@ -101,6 +101,33 @@ Otras opciones:
 - `--modelos CARPETA`
 
 Al final imprime el tiempo, el dispositivo usado (GPU o procesador) y la ruta de los archivos. Ver `--help`.
+
+### Subir el volumen de una pista
+
+**En el mezclador:** el control de volumen de cada pista llega hasta **+12 dB**. La primera mitad del deslizador es el volumen de siempre (0–100 %); la segunda es el **refuerzo**, que se muestra en dB y en color ámbar. Doble clic deja la pista al 100 %.
+- Con refuerzo actúa un **limitador** en la salida para que no sature. Al exportar, la mezcla queda con el pico real en **−1 dBTP** como máximo, sin recortar la onda (el aviso indica cuánto bajó los picos).
+- Sin refuerzo todo suena y se exporta igual que antes.
+
+**Desde la línea de comandos**, con el Python del separador. Las pistas originales nunca se sobrescriben:
+
+```powershell
+# Al dividir la guitarra: solista +6 dB y rítmica +3 dB (y limitador a -1 dBTP)
+tools\separador\.venv\Scripts\python.exe tools\separador\guitarras.py "cancion.mp3" --salida salida --gain-lead 6 --gain-rhythm 3
+
+# Pistas que ya tienes: llevarlas a -14 LUFS (en la carpeta "subidas", WAV de 24 bits)
+tools\separador\.venv\Scripts\python.exe tools\separador\volumen.py guitar_lead.wav guitar_rhythm.wav --salida subidas --lufs -14 --pcm24
+
+# Cualquier pista por su nombre: vocals.wav +4,5 dB
+tools\separador\.venv\Scripts\python.exe tools\separador\volumen.py vocals.wav --salida subidas --gain vocals=4.5
+
+# Solo medir (LUFS, pico real y pico de muestra)
+tools\separador\.venv\Scripts\python.exe tools\separador\volumen.py vocals.wav --medir
+```
+
+- `--lufs -14` lleva cada pista a esa sonoridad. Si además das una ganancia, se suma: `--lufs -14 --gain-lead 3` deja la solista en −11 LUFS.
+- `--techo -1` es el pico real máximo (por defecto −1 dBTP). Después de subir el volumen **siempre** actúa el limitador; si no hace falta, no cambia nada.
+- Salida WAV float32, o 24 bits con `--pcm24`.
+- Al final imprime, por pista, la sonoridad antes y después, la ganancia, el pico real y cuánto bajó el limitador.
 
 ### Agregar canciones desde YouTube
 

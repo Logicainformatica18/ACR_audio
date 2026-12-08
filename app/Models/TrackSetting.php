@@ -10,6 +10,13 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  */
 class TrackSetting extends Model
 {
+    /**
+     * Volumen máximo de una pista: +12 dB (10^(12/20) ≈ 3,981). Hasta 1 es el
+     * volumen normal; por encima, el mezclador aplica un limitador en la salida.
+     * Mismo valor que MAX_VOLUME en resources/js/lib/mixer/limiter.ts.
+     */
+    public const MAX_VOLUME = 3.982;
+
     protected $fillable = [
         'volume',
         'muted',

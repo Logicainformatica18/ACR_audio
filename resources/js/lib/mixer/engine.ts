@@ -5,9 +5,11 @@
  * programados se aplican con rampas de ganancia agendadas en el tiempo.
  */
 
+import { needsLimiter, setLimiter } from '@/lib/mixer/limiter';
+
 export interface MixTrackState {
     id: number;
-    volume: number; // 0 a 1
+    volume: number; // 0 a 1 (100 %); hasta MAX_VOLUME (+12 dB) con el limitador
     muted: boolean;
     solo: boolean;
 }
@@ -78,6 +80,8 @@ export function computeEnvelope(buf: AudioBuffer, total: number, columns = 4000)
 export class MixerEngine {
     readonly ctx: AudioContext;
     private master: GainNode;
+    /** Limitador de salida (compresor del navegador): solo actúa con pistas por encima de 0 dB. */
+    private limiter: { compressor: DynamicsCompressorNode; makeupCompensation: GainNode };
     private tracks = new Map<number, EngineTrack>();
     duration = 0;
     playing = false;
@@ -94,7 +98,11 @@ export class MixerEngine {
         this.ctx = new Ctx();
         this.master = this.ctx.createGain();
         this.master.gain.value = masterVolume;
-        this.master.connect(this.ctx.destination);
+        const compressor = this.ctx.createDynamicsCompressor();
+        const makeupCompensation = this.ctx.createGain();
+        this.limiter = { compressor, makeupCompensation };
+        setLimiter(this.limiter, false);
+        this.master.connect(compressor).connect(makeupCompensation).connect(this.ctx.destination);
     }
 
     addTrack(id: number, buffer: AudioBuffer): void {
@@ -118,6 +126,7 @@ export class MixerEngine {
     setMix(state: MixTrackState[], silences: Silence[]): void {
         this.state = state;
         this.silences = silences;
+        setLimiter(this.limiter, needsLimiter(state.map((t) => t.volume)));
         this.scheduleGains();
     }
 
