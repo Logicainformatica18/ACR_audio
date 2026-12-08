@@ -63,6 +63,7 @@ Route::middleware('auth')->group(function () {
     // Mezclador
     Route::get('songs/{song}', [MixerController::class, 'show'])->whereNumber('song')->name('songs.show');
     Route::put('songs/{song}/mixer', [MixerController::class, 'save'])->whereNumber('song')->name('songs.mixer.save');
+    Route::get('songs/{song}/mixer/data', [MixerController::class, 'data'])->whereNumber('song')->name('songs.mixer.data');
     Route::get('songs/{song}/tracks/{track}/audio', [MixerController::class, 'audio'])
         ->whereNumber(['song', 'track'])
         ->scopeBindings()

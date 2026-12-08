@@ -539,6 +539,13 @@ Y un cuarto fallo, encontrado al probar: **el bucle de `iniciar.bat` nunca reini
 - Migración `youtube_imports` + `songs.youtube_import_id` (solo añade, no cambia datos).
 - **176 tests PHP** (6 nuevos en `YoutubePlaylistTest`): el lote y quién lo ve, el límite, pausar/reanudar en orden (y que la recuperación no encola las pausadas), cancelar pendientes y cerrar el resumen, la espera de 2 s medida, y que un error no detiene al resto.
 
+## Reproducción continua entre canciones ✅
+
+- Al terminar una canción empieza sola la siguiente de la carpeta, con aleatorio, repetir (lista / una), crossfade 0–12 s (0 = corte exacto) y ⏮ / ⏭ (decisiones R1–R8).
+- Cada canción con su mezcla; «mantener mi mezcla» opcional. Precarga 20 s antes y el mezclador adopta la siguiente sin cortar el audio. Limitador sobre la suma en el crossfade.
+- **Tests:** 2 PHP nuevos (`ContinuousPlaybackTest`: la lista de la carpeta y su orden, datos de precarga solo del dueño) y 11 de JS (`continuous.test.ts`: ajustes, orden y aleatorio, mezcla heredada, curva de igual potencia, limitador con dos canciones y detección del final real). 178 PHP y 41 JS en total.
+- **No probado aún en un navegador** (el audio en vivo no se puede automatizar aquí).
+
 ## Problemas conocidos / pendientes
 
 - **Volumen:**

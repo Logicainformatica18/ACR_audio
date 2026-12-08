@@ -375,3 +375,16 @@ Diagnóstico: con «The crush of love» (#46), la separación terminó en 25 s (
 | B5 | El límite por importación sube de 200 a **1000** (`YOUTUBE_MAX_BATCH`) | Pedido. Con 8 s de espera, 1000 videos son al menos 2,2 h solo de esperas |
 | B6 | Un video suelto no crea lote. Al terminar, el lote queda como resumen hasta cerrarlo con la X (`dismissed_at`); no se puede cerrar con descargas pendientes | El panel solo aparece cuando aporta algo |
 
+## Reproducción continua entre canciones (08/12/2026)
+
+| # | Decisión | Por qué |
+|---|---|---|
+| R1 | **Un solo AudioContext para la app** (`output-bus.ts`): cada canción («deck») tiene su fundido y todas van a un bus común con el volumen general y el limitador | Para que dos canciones suenen a la vez, en el mismo reloj (cortes sin hueco) y el limitador vea la suma |
+| R2 | El limitador del bus actúa con alguna pista reforzada (como antes) **o con dos canciones sonando a la vez** | Pedido: la suma en el crossfade puede pasar de 0 dBFS aunque ninguna pista tenga refuerzo. Sigue siendo el compresor del navegador hasta la fase E (−1 dBTP exacto) |
+| R3 | Crossfade de **igual potencia** (seno/coseno), 0–12 s, programado en el reloj del AudioContext; con 0 s la siguiente empieza en la muestra exacta del final | Sin bajón a mitad del fundido y sin huecos |
+| R4 | El final/inicio real de la música: primera y última muestra por encima de **−45 dBFS** en alguna pista que suene con la mezcla actual (el inicio se recorta como mucho 15 s) | No esperar silencios finales; una intro suave no se salta entera |
+| R5 | Cada canción suena con **su mezcla guardada**; «Mantener mi mezcla» copia volumen/mute/solo por tipo de pista, nunca los silencios, y no se guarda en la otra canción hasta que la cambies | Pedido: «la siguiente no debe heredar eso salvo que lo pida» |
+| R6 | Se precarga la siguiente 20 s antes del crossfade (endpoint `songs/{id}/mixer/data`). Al cambiar, se abre su página y **adopta el deck ya sonando**; el que termina se suelta al acabar su fundido | Sin pausa al cambiar ni segunda descarga. Si la precarga no llegó a tiempo, se abre la siguiente y empieza sola al cargar |
+| R7 | La lista es la **carpeta** de la canción (o «sin carpeta»), en el orden elegido para la lista de canciones, solo con las que ya tienen audio. Los ajustes van en `localStorage` | Como la hoja de acordes: son controles de escucha de este navegador |
+| R8 | Cubre parte de la fase D en el navegador (sin renderizar mezclas en el servidor). Lo que falta de D es el clic derecho en la carpeta («Reproducir todo») y, con C, el crossfade de video | Se reaprovecha el motor del mezclador |
+

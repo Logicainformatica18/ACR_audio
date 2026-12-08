@@ -6,6 +6,7 @@ import { ChordSheet } from '@/components/mixer/chord-sheet';
 import { ExportDialog, type ExportProgress, type ExportRequest } from '@/components/mixer/export-dialog';
 import { GuitarSplit, type GuitarInfo } from '@/components/mixer/guitar-split';
 import { MixesPanel, type MixExportFile, type MixSettings, type SavedMix } from '@/components/mixer/mixes-panel';
+import { PlaylistPanel } from '@/components/mixer/playlist-panel';
 import { TrackLane } from '@/components/mixer/track-lane';
 import { Button } from '@/components/ui/button';
 import { useSeparationWatch, type SeparationLive } from '@/hooks/use-separation-watch';
@@ -20,6 +21,7 @@ import {
     type ChordAnalysis,
     type ChordItem,
 } from '@/lib/mixer/chords';
+import { adopt, isRetiring, takeAutoplay, type PlaylistItem } from '@/lib/mixer/continuous';
 import { computeEnvelope, isAudible, loadTrack, mergedSilences, MixerEngine, type MixTrackState, type Silence } from '@/lib/mixer/engine';
 import {
     antiClipGain,
@@ -36,6 +38,7 @@ import {
 import { SLIDER_MAX, sliderToVolume, volumeLabel, volumeToSlider } from '@/lib/mixer/limiter';
 import { clamp, fmt, fmtR, parseTime } from '@/lib/mixer/time';
 import { useAutosave, type SaveStatus } from '@/lib/mixer/use-autosave';
+import { useContinuous } from '@/lib/mixer/use-continuous';
 import { cn } from '@/lib/utils';
 import { type BreadcrumbItem, type Song } from '@/types';
 import { Head, Link, router } from '@inertiajs/react';
@@ -57,6 +60,7 @@ import {
     Play,
     RefreshCw,
     SkipBack,
+    SkipForward,
     Sparkles,
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -87,6 +91,8 @@ interface Props {
     mixes: SavedMix[];
     exports: MixExportFile[];
     guitar: GuitarInfo;
+    /** Canciones de la misma carpeta, en el orden de la lista (reproducción continua). */
+    playlist: PlaylistItem[];
 }
 
 let nextKey = 1;
@@ -110,14 +116,25 @@ export default function Mixer({
     mixes: initialMixes,
     exports: initialExports,
     guitar,
+    playlist,
 }: Props) {
     const breadcrumbs: BreadcrumbItem[] = [
         { title: 'Canciones', href: '/songs' },
         { title: song.title, href: `/songs/${song.id}` },
     ];
 
+    // Reproducción continua: si la canción anterior ya precargó esta y la dejó
+    // sonando, se adopta ese motor (sin volver a descargar ni cortar el audio).
+    const [adoptedDeck] = useState(() => adopt(song.id));
+
     // ----- Estado que se guarda en la BD -----
-    const [mix, setMix] = useState<MixTrackState[]>(() => tracks.map((t) => ({ id: t.id, volume: t.volume, muted: t.muted, solo: t.solo })));
+    // (Con «mantener mi mezcla», la heredada de la canción anterior; no se guarda hasta que la cambies.)
+    const [mix, setMix] = useState<MixTrackState[]>(() =>
+        tracks.map((t) => {
+            const inherited = adoptedDeck?.inherited ? adoptedDeck.mix.find((m) => m.id === t.id) : undefined;
+            return inherited ?? { id: t.id, volume: t.volume, muted: t.muted, solo: t.solo };
+        }),
+    );
     const [silences, setSilences] = useState<Silence[]>(() =>
         tracks.flatMap((t) => t.silences.map((s) => ({ key: nextKey++, trackId: t.id, start: s.start, end: s.end }))),
     );
@@ -534,8 +551,46 @@ export default function Mixer({
         }
     };
 
+    // ----- Reproducción continua (siguiente canción, crossfade, lista) -----
+    const stems = useMemo(() => new Map(tracks.map((t) => [t.id, t.stem])), [tracks]);
+    const continuous = useContinuous({ songId: song.id, playlist, engineRef, ready, playing, masterVolume: master, stems });
+    const { cancelTransition } = continuous;
+    const endedRef = useRef(continuous.handleEnded);
+    endedRef.current = continuous.handleEnded;
+
     // Descarga y decodifica las pistas visibles (2 a la vez).
     useEffect(() => {
+        const onEnded = (engine: MixerEngine) => () => {
+            if (isRetiring(engine)) return; // se está despidiendo en un crossfade
+            setPlaying(false);
+            void endedRef.current();
+        };
+
+        if (adoptedDeck) {
+            // Ya descargada y (casi siempre) sonando: solo se conecta a la página.
+            const engine = adoptedDeck.engine;
+            engineRef.current = engine;
+            const loaded = tracks.filter((t) => adoptedDeck.loadedIds.has(t.id));
+            setLoadProgress(Object.fromEntries(loaded.map((t) => [t.id, 100])));
+            setLoadedIds(new Set(adoptedDeck.loadedIds));
+            const missing = loaded.filter((t) => !t.peaks && engine.buffer(t.id));
+            if (missing.length) {
+                setEnvelopes((prev) => ({
+                    ...prev,
+                    ...Object.fromEntries(missing.map((t) => [t.id, computeEnvelope(engine.buffer(t.id)!, engine.duration)])),
+                }));
+            }
+            setDuration(engine.duration);
+            engine.onEnded = onEnded(engine);
+            setReady(true);
+            setPlaying(engine.playing);
+            return () => {
+                cancelAnimationFrame(raf.current);
+                if (!isRetiring(engine)) engine.destroy();
+                engineRef.current = null;
+            };
+        }
+
         const engine = new MixerEngine(preferences.master_volume);
         engineRef.current = engine;
         const abort = new AbortController();
@@ -573,8 +628,13 @@ export default function Mixer({
                     setEnvelopes((prev) => ({ ...prev, ...env }));
                 }
                 setDuration(engine.duration);
-                engine.onEnded = () => setPlaying(false);
+                engine.onEnded = onEnded(engine);
                 setReady(true);
+                // Se llegó aquí con «Siguiente» o al terminar la anterior: empieza sola.
+                if (takeAutoplay(song.id)) {
+                    await engine.play();
+                    setPlaying(true);
+                }
             } catch (e) {
                 if (!cancelled) setLoadError('No se pudieron cargar las pistas: ' + (e instanceof Error ? e.message : String(e)));
             }
@@ -584,7 +644,7 @@ export default function Mixer({
             cancelled = true;
             abort.abort();
             cancelAnimationFrame(raf.current);
-            engine.destroy();
+            if (!isRetiring(engine)) engine.destroy();
             engineRef.current = null;
         };
         // Solo al abrir la canción.
@@ -638,6 +698,7 @@ export default function Mixer({
         const engine = engineRef.current;
         if (!engine || !ready) return;
         if (engine.playing) {
+            cancelTransition(); // y corta la canción que se despedía
             engine.pause();
             setPlaying(false);
             updateTimeUI(engine.now());
@@ -645,17 +706,25 @@ export default function Mixer({
             await engine.play();
             setPlaying(true);
         }
-    }, [ready, updateTimeUI]);
+    }, [ready, updateTimeUI, cancelTransition]);
 
     const seek = useCallback(
         (t: number) => {
             const engine = engineRef.current;
             if (!engine) return;
+            cancelTransition(false);
             engine.seek(t);
             updateTimeUI(engine.now());
         },
-        [updateTimeUI],
+        [updateTimeUI, cancelTransition],
     );
+
+    /** Anterior: si ya pasaron 3 s, vuelve al principio; si no, la canción anterior. */
+    const goPrev = () => {
+        const engine = engineRef.current;
+        if ((engine && engine.now() > 3) || continuous.prevId === null) seek(0);
+        else void continuous.goTo(continuous.prevId);
+    };
 
     const updateTrack = (id: number, patch: Partial<MixTrackState>) => setMix((list) => list.map((t) => (t.id === id ? { ...t, ...patch } : t)));
 
@@ -711,10 +780,10 @@ export default function Mixer({
                             variant="outline"
                             size="icon"
                             className="rounded-full"
-                            onClick={() => seek(0)}
+                            onClick={goPrev}
                             disabled={!ready}
-                            aria-label="Volver al inicio"
-                            title="Volver al inicio (Inicio)"
+                            aria-label="Anterior"
+                            title="Volver al inicio; pulsa otra vez en los primeros 3 s para ir a la canción anterior"
                         >
                             <SkipBack />
                         </Button>
@@ -728,6 +797,21 @@ export default function Mixer({
                         >
                             {playing ? <Pause className="size-5 fill-current" /> : <Play className="size-5 fill-current" />}
                         </button>
+                        <Button
+                            variant="outline"
+                            size="icon"
+                            className="rounded-full"
+                            onClick={() => continuous.nextId !== null && void continuous.goTo(continuous.nextId)}
+                            disabled={!ready || continuous.nextId === null}
+                            aria-label="Siguiente"
+                            title={
+                                continuous.nextId !== null
+                                    ? `Siguiente: ${playlist.find((p) => p.id === continuous.nextId)?.title ?? ''}`
+                                    : 'Es la última de la carpeta'
+                            }
+                        >
+                            <SkipForward />
+                        </Button>
                         <div className="text-2xl font-semibold tabular-nums">
                             <span ref={timeRef}>0:00</span> <span className="text-muted-foreground text-lg font-medium">/ {fmt(duration)}</span>
                         </div>
@@ -787,6 +871,17 @@ export default function Mixer({
                             </Link>
                         </Button>
                     </div>
+
+                    <PlaylistPanel
+                        playlist={playlist}
+                        order={continuous.order}
+                        currentId={song.id}
+                        nextId={continuous.settings.enabled ? continuous.nextAuto : continuous.nextId}
+                        preload={continuous.preload}
+                        settings={continuous.settings}
+                        onChange={continuous.update}
+                        onPick={(id) => void continuous.goTo(id)}
+                    />
 
                     <p className="text-muted-foreground min-h-5 text-sm" role="status" aria-live="polite">
                         {message}

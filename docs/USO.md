@@ -131,6 +131,17 @@ tools\separador\.venv\Scripts\python.exe tools\separador\volumen.py vocals.wav -
 - Salida WAV float32, o 24 bits con `--pcm24`.
 - Al final imprime, por pista, la sonoridad antes y después, la ganancia, el pico real y cuánto bajó el limitador.
 
+### Reproducción continua (carpeta como lista)
+
+1. En el mezclador, debajo del título, aparece **«Lista de la carpeta · 3 de 12»** si la canción comparte carpeta con otras (o con las demás «sin carpeta»). El orden es el de la lista de canciones.
+2. Activa **Reproducción continua**: al terminar una canción empieza sola la siguiente. **Aleatorio** baraja la lista (empieza por la actual) y **Repetir** cambia entre no / toda la lista / esta canción.
+3. **Crossfade** de 0 a 12 s: durante ese tiempo suenan las dos; la que termina baja y la siguiente sube. Con **0 (corte directo)** la siguiente entra exactamente al acabar la música, sin hueco. Los silencios del final y del principio (por debajo de −45 dBFS) no se esperan.
+4. Cada canción suena con **su propia mezcla guardada** (mute, solo, volumen y silencios). Si marcas **«Mantener mi mezcla en la siguiente»**, la siguiente usa tu volumen, mute y solo actuales por tipo de pista (la solista con la solista). Esa mezcla heredada no se guarda en ella salvo que la cambies.
+5. La siguiente se **precarga 20 s antes** del crossfade («precargando…» → «siguiente · lista»), así no hay pausa al cambiar. Al cambiar, el mezclador pasa a la nueva canción sin cortar el audio.
+6. **⏮ / ⏭** junto a Reproducir: Anterior vuelve al principio (pulsándolo en los primeros 3 s va a la canción anterior); Siguiente salta con un crossfade corto (máx. 2 s). También puedes hacer clic en cualquier canción de la lista.
+7. Durante el crossfade el limitador de salida actúa sobre la **suma** de las dos canciones, para que no sature.
+8. Los ajustes (continua, aleatorio, repetir, crossfade, mantener mezcla) se recuerdan en este navegador.
+
 ### Agregar canciones desde YouTube
 
 1. En **Canciones**, pega un enlace en **«Pegar enlace de YouTube»** (al pegarlo busca solo) o pulsa **Buscar**.

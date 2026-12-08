@@ -5,7 +5,8 @@
  * programados se aplican con rampas de ganancia agendadas en el tiempo.
  */
 
-import { needsLimiter, setLimiter } from '@/lib/mixer/limiter';
+import { needsLimiter } from '@/lib/mixer/limiter';
+import { outputBus, type BusClient, type OutputBus } from '@/lib/mixer/output-bus';
 
 export interface MixTrackState {
     id: number;
@@ -77,11 +78,51 @@ export function computeEnvelope(buf: AudioBuffer, total: number, columns = 4000)
     return env;
 }
 
-export class MixerEngine {
+/** Nivel por debajo del cual se considera silencio al buscar dónde empieza y termina la música. */
+export const MUSIC_THRESHOLD_DB = -45;
+
+/** Lo que se recorta como máximo al principio (una intro muy suave no se salta entera). */
+export const MAX_LEAD_TRIM = 15;
+
+/**
+ * Primera y última muestra por encima de `threshold` (amplitud lineal) en los
+ * canales dados, en segundos. null si todo está por debajo (pista en silencio).
+ */
+export function soundBounds(channels: Float32Array[], sampleRate: number, threshold: number): { start: number; end: number } | null {
+    const n = channels[0]?.length ?? 0;
+    let first = -1;
+    for (let i = 0; i < n && first < 0; i++) for (const x of channels) if (Math.abs(x[i]) > threshold) first = i;
+    if (first < 0) return null;
+    let last = first;
+    for (let i = n - 1; i > first; i--) {
+        let loud = false;
+        for (const x of channels) if (Math.abs(x[i]) > threshold) loud = true;
+        if (loud) {
+            last = i;
+            break;
+        }
+    }
+    return { start: first / sampleRate, end: (last + 1) / sampleRate };
+}
+
+/** Curva de un fundido de igual potencia (sin bajón de volumen a mitad del crossfade). */
+export function equalPowerCurve(kind: 'in' | 'out', points = 256): Float32Array {
+    const c = new Float32Array(points);
+    for (let i = 0; i < points; i++) {
+        const x = i / (points - 1);
+        c[i] = kind === 'in' ? Math.sin((x * Math.PI) / 2) : Math.cos((x * Math.PI) / 2);
+    }
+    return c;
+}
+
+export class MixerEngine implements BusClient {
     readonly ctx: AudioContext;
-    private master: GainNode;
-    /** Limitador de salida (compresor del navegador): solo actúa con pistas por encima de 0 dB. */
-    private limiter: { compressor: DynamicsCompressorNode; makeupCompensation: GainNode };
+    /** Salida compartida (volumen general y limitador): la misma para todas las canciones. */
+    private bus: OutputBus;
+    /** Fundido propio de esta canción (crossfade) antes de entrar al bus. */
+    private out: GainNode;
+    /** ¿Alguna pista pasa de 0 dB? Entonces el limitador del bus actúa. */
+    boosted = false;
     private tracks = new Map<number, EngineTrack>();
     duration = 0;
     playing = false;
@@ -94,20 +135,17 @@ export class MixerEngine {
     private endTimer = 0;
 
     constructor(masterVolume: number) {
-        const Ctx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-        this.ctx = new Ctx();
-        this.master = this.ctx.createGain();
-        this.master.gain.value = masterVolume;
-        const compressor = this.ctx.createDynamicsCompressor();
-        const makeupCompensation = this.ctx.createGain();
-        this.limiter = { compressor, makeupCompensation };
-        setLimiter(this.limiter, false);
-        this.master.connect(compressor).connect(makeupCompensation).connect(this.ctx.destination);
+        this.bus = outputBus();
+        this.ctx = this.bus.ctx;
+        this.out = this.ctx.createGain();
+        this.out.connect(this.bus.input);
+        this.bus.setMaster(masterVolume);
+        this.bus.add(this);
     }
 
     addTrack(id: number, buffer: AudioBuffer): void {
         const gain = this.ctx.createGain();
-        gain.connect(this.master);
+        gain.connect(this.out);
         this.tracks.set(id, { id, buffer, gain, src: null });
         this.duration = Math.max(this.duration, buffer.duration);
     }
@@ -119,22 +157,33 @@ export class MixerEngine {
     }
 
     setMaster(v: number): void {
-        this.master.gain.setTargetAtTime(v, this.ctx.currentTime, 0.01);
+        this.bus.setMaster(v);
     }
 
     /** Actualiza mute/solo/volumen y silencios y reprograma las ganancias. */
     setMix(state: MixTrackState[], silences: Silence[]): void {
         this.state = state;
         this.silences = silences;
-        setLimiter(this.limiter, needsLimiter(state.map((t) => t.volume)));
+        this.boosted = needsLimiter(state.map((t) => t.volume));
+        this.bus.refresh();
         this.scheduleGains();
     }
 
-    async play(): Promise<void> {
+    /** Mezcla actual (la que suena). */
+    mixState(): MixTrackState[] {
+        return this.state;
+    }
+
+    /**
+     * Empieza a sonar. `at` (reloj del AudioContext) programa el inicio exacto,
+     * para encadenar canciones sin hueco; `from` es la posición de inicio (s).
+     */
+    async play(at?: number, from?: number): Promise<void> {
         if (!this.tracks.size) return;
         await this.ctx.resume();
+        if (from !== undefined) this.offset = Math.min(this.duration, Math.max(0, from));
         if (this.offset >= this.duration - 0.05) this.offset = 0;
-        const when = this.ctx.currentTime + 0.06;
+        const when = at !== undefined ? Math.max(at, this.ctx.currentTime + 0.01) : this.ctx.currentTime + 0.06;
         for (const t of this.tracks.values()) {
             if (this.offset < t.buffer.duration) {
                 const src = this.ctx.createBufferSource();
@@ -146,17 +195,79 @@ export class MixerEngine {
         }
         this.startAt = when;
         this.playing = true;
+        this.bus.refresh();
         this.scheduleGains();
         window.clearTimeout(this.endTimer);
-        this.endTimer = window.setTimeout(() => this.handleEnd(), (this.duration - this.offset + 0.1) * 1000);
+        this.endTimer = window.setTimeout(() => this.handleEnd(), (when - this.ctx.currentTime + this.duration - this.offset + 0.1) * 1000);
     }
 
     pause(): void {
         this.offset = this.now();
         this.stopSources();
         this.playing = false;
+        this.bus.refresh();
         window.clearTimeout(this.endTimer);
         this.scheduleGains();
+    }
+
+    /** Momento (reloj del AudioContext) en que sonará la posición `pos`; null si está en pausa. */
+    timeOf(pos: number): number | null {
+        return this.playing ? this.startAt + (pos - this.offset) : null;
+    }
+
+    /**
+     * Fundido de toda la canción (crossfade), de igual potencia: 'in' sube de 0 a 1
+     * y 'out' baja de 1 a 0, empezando en `at` y durante `seconds` (0 = corte seco).
+     */
+    fade(kind: 'in' | 'out', at: number, seconds: number): void {
+        const g = this.out.gain;
+        const n = this.ctx.currentTime;
+        // La curva no puede empezar justo donde va el valor inicial (el navegador lo rechaza).
+        at = Math.max(at, n + 0.01);
+        this.resetGain(kind === 'in' ? 0 : 1);
+        if (seconds <= 0.01) g.setValueAtTime(kind === 'in' ? 1 : 0, at);
+        else g.setValueCurveAtTime(equalPowerCurve(kind), at, seconds);
+    }
+
+    /** Quita cualquier fundido: volumen completo ya. */
+    clearFade(): void {
+        this.resetGain(1);
+    }
+
+    /** Cancela lo programado en el fundido (también una curva a medias) y fija `v` ya. */
+    private resetGain(v: number): void {
+        const g = this.out.gain;
+        const n = this.ctx.currentTime;
+        try {
+            g.cancelScheduledValues(0);
+            g.setValueAtTime(v, n);
+        } catch {
+            g.value = v;
+        }
+    }
+
+    /**
+     * Dónde empieza y termina de verdad la música con la mezcla actual: la primera
+     * y la última muestra por encima de −45 dBFS en alguna pista que suene. Los
+     * silencios del principio y del final no se esperan al encadenar canciones.
+     */
+    musicBounds(thresholdDb = MUSIC_THRESHOLD_DB): { start: number; end: number } {
+        const anySolo = this.state.some((t) => t.solo);
+        const threshold = 10 ** (thresholdDb / 20);
+        let start = Infinity;
+        let end = 0;
+        for (const st of this.state) {
+            const tr = this.tracks.get(st.id);
+            if (!tr || !isAudible(st, anySolo) || st.volume <= 0) continue;
+            const chs: Float32Array[] = [];
+            for (let c = 0; c < tr.buffer.numberOfChannels; c++) chs.push(tr.buffer.getChannelData(c));
+            const b = soundBounds(chs, tr.buffer.sampleRate, threshold / st.volume);
+            if (!b) continue;
+            start = Math.min(start, b.start);
+            end = Math.max(end, b.end);
+        }
+        if (!Number.isFinite(start) || end <= start) return { start: 0, end: this.duration };
+        return { start: Math.min(start, MAX_LEAD_TRIM), end: Math.min(end, this.duration) };
     }
 
     seek(t: number): void {
@@ -177,10 +288,16 @@ export class MixerEngine {
         return this.tracks.get(id)?.buffer;
     }
 
+    /** Suelta la canción. El AudioContext es compartido: no se cierra. */
     destroy(): void {
         window.clearTimeout(this.endTimer);
         this.stopSources();
-        void this.ctx.close();
+        this.playing = false;
+        this.onEnded = null;
+        this.out.disconnect();
+        for (const t of this.tracks.values()) t.gain.disconnect();
+        this.tracks.clear();
+        this.bus.remove(this);
     }
 
     private handleEnd(): void {

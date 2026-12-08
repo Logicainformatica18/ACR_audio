@@ -31,30 +31,13 @@ class MixerController extends Controller
         // Se abre siempre: si no está separada (o aún se está separando), con
         // la pista "Original"; si está separada, con sus pistas y además el
         // original (oculto por defecto, para comparar).
-        $song->load(['tracks.setting', 'tracks.silences']);
         $prefs = $request->user()->preferences();
-        $tracks = $song->tracks->filter(fn (Track $t) => $t->isOriginal() || $song->isSeparated());
 
         return Inertia::render('songs/mixer', [
             'song' => SongResource::make($song)->resolve(),
-            'tracks' => $tracks->map(fn (Track $track) => [
-                'id' => $track->id,
-                'stem' => $track->stem,
-                'original' => $track->isOriginal(),
-                'label' => $track->label(),
-                'default_label' => $track->defaultLabel(),
-                'color' => $track->color(),
-                'size' => $track->size,
-                'url' => route('songs.tracks.audio', [$song, $track]),
-                'peaks' => $track->peaks, // forma de onda precalculada (base64) o null
-                'volume' => $track->setting->volume,
-                'muted' => $track->setting->muted,
-                'solo' => $track->setting->solo,
-                'silences' => $track->silences->map(fn ($s) => [
-                    'start' => $s->start_seconds,
-                    'end' => $s->end_seconds,
-                ])->values(),
-            ])->values(),
+            'tracks' => self::tracksPayload($song),
+            // Reproducción continua: las canciones de la misma carpeta, en el orden de la lista.
+            'playlist' => self::playlist($song),
             'preferences' => [
                 'master_volume' => $prefs->master_volume,
                 'keyboard_shortcuts' => $prefs->keyboard_shortcuts,
@@ -71,6 +54,77 @@ class MixerController extends Controller
                 'modes' => GuitarController::modes(),
                 'default_mode' => $prefs->effectiveGuitarSplit() ?? 'becruily',
             ],
+        ]);
+    }
+
+    /**
+     * Pistas de la canción con su mezcla guardada (volumen, mute, solo y
+     * silencios). Si no está separada, solo la pista "Original".
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    public static function tracksPayload(Song $song): array
+    {
+        $song->loadMissing(['tracks.setting', 'tracks.silences']);
+        $tracks = $song->tracks->filter(fn (Track $t) => $t->isOriginal() || $song->isSeparated());
+
+        return $tracks->map(fn (Track $track) => [
+            'id' => $track->id,
+            'stem' => $track->stem,
+            'original' => $track->isOriginal(),
+            'label' => $track->label(),
+            'default_label' => $track->defaultLabel(),
+            'color' => $track->color(),
+            'size' => $track->size,
+            'url' => route('songs.tracks.audio', [$song, $track]),
+            'peaks' => $track->peaks, // forma de onda precalculada (base64) o null
+            'volume' => $track->setting?->volume ?? 1.0,
+            'muted' => (bool) ($track->setting?->muted ?? false),
+            'solo' => (bool) ($track->setting?->solo ?? false),
+            'silences' => $track->silences->map(fn ($s) => [
+                'start' => $s->start_seconds,
+                'end' => $s->end_seconds,
+            ])->values(),
+        ])->values()->all();
+    }
+
+    /**
+     * Canciones de la misma carpeta (o "sin carpeta") que ya tienen audio, en
+     * el mismo orden que la lista de canciones. Solo las del dueño.
+     *
+     * @return array<int, array{id: int, title: string, duration: ?float, separated: bool}>
+     */
+    public static function playlist(Song $song): array
+    {
+        $user = $song->user;
+        $query = Song::ownedBy($user)
+            ->where(fn ($q) => $song->folder_id ? $q->where('folder_id', $song->folder_id) : $q->whereNull('folder_id'))
+            ->where(fn ($q) => $q->whereNull('download_status')->orWhere('download_status', Song::STATUS_READY));
+        match ($user->preferences()->songs_sort) {
+            'title' => $query->orderBy('title'),
+            'status' => $query->orderByRaw("CASE status WHEN 'processing' THEN 0 WHEN 'pending' THEN 1 WHEN 'failed' THEN 2 WHEN 'canceled' THEN 2 ELSE 3 END")->latest(),
+            default => $query->latest(),
+        };
+
+        return $query->orderByDesc('id')->get(['id', 'title', 'duration', 'status'])->map(fn (Song $s) => [
+            'id' => $s->id,
+            'title' => $s->title,
+            'duration' => $s->duration !== null ? (float) $s->duration : null,
+            'separated' => $s->status === Song::STATUS_READY,
+        ])->all();
+    }
+
+    /** Datos de una canción para precargarla (reproducción continua), sin abrir su página. */
+    public function data(Song $song): JsonResponse
+    {
+        $this->authorize('view', $song);
+        if (! $song->hasAudio()) {
+            return response()->json(['message' => 'Esa canción todavía no tiene audio.'], 422);
+        }
+
+        return response()->json([
+            'song' => ['id' => $song->id, 'title' => $song->title, 'duration' => $song->duration !== null ? (float) $song->duration : null],
+            'tracks' => self::tracksPayload($song),
         ]);
     }
 
