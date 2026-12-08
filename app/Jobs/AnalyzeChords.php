@@ -5,6 +5,7 @@ namespace App\Jobs;
 use App\Models\Chord;
 use App\Models\Song;
 use App\Services\ChordEngine;
+use App\Services\DeviceInfo;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Queue\Queueable;
@@ -261,6 +262,18 @@ class AnalyzeChords implements ShouldQueue
 
                 case 'fin':
                     $state['finished'] = true;
+                    break;
+
+                case 'dispositivo':
+                    // Al «Ver log» de la canción: con qué se analizó (GPU o procesador, versión de torch).
+                    $device = DeviceInfo::line($event['device'] ?? null, $event['torch'] ?? null, $event['gpu'] ?? null);
+                    $model = (string) Song::whereKey($song->id)->value('chords_model');
+                    $current = (string) Song::whereKey($song->id)->value('log');
+                    Song::whereKey($song->id)->update([
+                        'log' => trim($current."\n\n=== Acordes ({$model}) ===\n".$device),
+                        // El dispositivo real, por si no coincide con el pedido.
+                        'chords_model' => Str::before($model, ' (').(($event['device'] ?? '') === 'cuda' ? ' (GPU)' : ' (CPU)'),
+                    ]);
                     break;
             }
         } catch (QueryException $e) {

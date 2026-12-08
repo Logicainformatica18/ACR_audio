@@ -4,6 +4,7 @@ namespace App\Jobs;
 
 use App\Models\Song;
 use App\Models\Track;
+use App\Services\DeviceInfo;
 use App\Services\GpuMemory;
 use App\Services\GuitarSplitter;
 use App\Services\QueueWatchdog;
@@ -277,7 +278,11 @@ class SplitGuitars implements ShouldQueue
     /** Añade la salida de este paso al log de la canción (se ve en «Ver detalles»). */
     private static function appendLog(Song $song, string $title, string $log): string
     {
-        return trim(($song->log ?? '')."\n\n=== {$title} ===\n".SeparateSong::cleanLog(mb_substr($log, -100_000)));
+        $device = DeviceInfo::fromGuitarOutput($log);
+        // El log actual, no el de cuando empezó: los acordes pudieron añadir su parte mientras tanto.
+        $current = Song::whereKey($song->id)->value('log') ?? '';
+
+        return trim($current."\n\n=== {$title} ===\n".($device ? $device."\n" : '').SeparateSong::cleanLog(mb_substr($log, -100_000)));
     }
 
     private function cleanUp(Song $song, string $work): void

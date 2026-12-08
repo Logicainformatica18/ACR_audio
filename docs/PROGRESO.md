@@ -500,6 +500,13 @@ Y un cuarto fallo, encontrado al probar: **el bucle de `iniciar.bat` nunca reini
 - **Edición rápida comprobada** en una consola clásica (conhost) con una copia de `iniciar.bat`: el worker arranca con QuickEdit desactivado.
 - `php artisan audio:recuperar` en la base real: «ninguno» (no había nada a medias).
 
+## Dispositivo en el log de cada trabajo ✅
+
+- «Ver log» muestra al principio de cada parte, por ejemplo, `Dispositivo: cuda · torch 2.11.0+cu128` (separación), `Dispositivo: cuda (NVIDIA GeForce RTX 5060 Ti) con fp16 · torch 2.11.0+cu128` (guitarra) y `=== Acordes (btc-large (GPU)) ===` seguido de su dispositivo (decisión H11).
+- **La separación desde la cola usa CUDA.** La #46, lanzada por el worker, escribió «PyTorch Version: 2.11.0+cu128» y «CUDA is available in Torch, setting Torch device to CUDA», y tardó 25 s. El motor de acordes real, probado con las pistas de la #46, emite `{"device": "cuda", "torch": "2.11.0+cu128", "gpu": "NVIDIA GeForce RTX 5060 Ti"}`.
+- `failed_jobs` vacía (`php artisan queue:forget e041728f-…`).
+- **165 tests PHP** (3 nuevos en `DeviceInfoTest`, con la salida real de audio-separator).
+
 ## Problemas conocidos / pendientes
 
 - **Volumen:**

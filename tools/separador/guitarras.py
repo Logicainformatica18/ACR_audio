@@ -331,7 +331,7 @@ def main() -> int:
     device = torch.device("cuda" if torch.cuda.is_available() and not a.cpu else "cpu")
     nombre_device = torch.cuda.get_device_name(0) if device.type == "cuda" else "procesador"
     fp16 = not a.sin_fp16 and device.type == "cuda"
-    log(f"Dispositivo: {device.type} ({nombre_device}){' con fp16' if fp16 else ''}")
+    log(f"Dispositivo: {device.type} ({nombre_device}){' con fp16' if fp16 else ''} · torch {torch.__version__}")
 
     etapas = {}
     if a.guitarra == "becruily":
@@ -413,6 +413,7 @@ def main() -> int:
     log(f"Listo en {tiempos['total']} s: " + ", ".join(Path(r).name for r in salida.values()))
     log("RESULTADO " + json.dumps({
         "archivos": salida, "device": device.type, "gpu": nombre_device, "fp16": fp16,
+        "torch": torch.__version__,
         "guitarra": a.guitarra, "modo": a.modo, "segundos": tiempos,
         **({"volumen": informe_volumen} if informe_volumen else {}),
     }, ensure_ascii=False))

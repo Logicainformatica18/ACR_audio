@@ -4,6 +4,7 @@ namespace App\Jobs;
 
 use App\Models\Song;
 use App\Models\Track;
+use App\Services\DeviceInfo;
 use App\Services\GpuMemory;
 use App\Services\GuitarSplitter;
 use App\Services\QueueWatchdog;
@@ -226,7 +227,7 @@ class SeparateSong implements ShouldQueue
             'status' => Song::STATUS_READY,
             'duration' => Separator::probeDuration($input),
             'finished_at' => now(),
-            'log' => self::cleanLog($log),
+            'log' => self::logWithDevice($log),
             'heartbeat_at' => null,
         ]);
         Cache::forget(self::progressKey($song->id));
@@ -345,7 +346,7 @@ class SeparateSong implements ShouldQueue
         Song::whereKey($song->id)->update([
             'status' => Song::STATUS_FAILED,
             'error' => Str::limit($error, 490),
-            'log' => $log !== '' ? self::cleanLog($log) : $error,
+            'log' => $log !== '' ? self::logWithDevice($log) : $error,
             'finished_at' => now(),
             'process_pid' => null,
             'heartbeat_at' => null,
@@ -355,6 +356,12 @@ class SeparateSong implements ShouldQueue
 
         // Si los acordes esperaban por esta separación, se analizan con el original.
         $song->releaseWaitingChords();
+    }
+
+    /** Log limpio, encabezado por «Dispositivo: cuda · torch …» (lo que dijo audio-separator). */
+    public static function logWithDevice(string $log): string
+    {
+        return DeviceInfo::fromSeparatorOutput($log)."\n".self::cleanLog($log);
     }
 
     /** Quita colores de consola, repintados de las barras de progreso (\r) y bytes inválidos. */

@@ -6,6 +6,7 @@ otros), las mezcla, reconoce los acordes con BTC (Bi-directional Transformer
 for Chord recognition) y escribe por la salida estándar una línea JSON por
 evento, a medida que avanza:
 
+  {"tipo":"dispositivo","device":"cuda","torch":"2.x","gpu":"..."}
   {"tipo":"progreso","pct":35}
   {"tipo":"acorde","inicio":12.4,"fin":14.1,"acorde":"Bm","confianza":0.87}
   {"tipo":"tonalidad","valor":"B menor"}
@@ -269,6 +270,8 @@ def main():
     nombres_harte = etiquetas(large)
     tabla = [a_guitarrista(h) for h in nombres_harte]
     print(f"[acordes] modelo={args.modelo} dispositivo={device}", file=sys.stderr, flush=True)
+    emitir(tipo="dispositivo", device=device.type, torch=torch.__version__,
+           gpu=torch.cuda.get_device_name(0) if device.type == "cuda" else None)
     emitir(tipo="progreso", pct=6)
 
     sr = CONFIG["song_hz"]

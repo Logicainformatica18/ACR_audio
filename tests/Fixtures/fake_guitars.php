@@ -43,7 +43,7 @@ if (str_contains((string) @file_get_contents($argv[1]), 'MUCHA_SALIDA')) {
     echo "\n";
 }
 
-echo "Dispositivo: cuda (GPU falsa)\nProgreso:  40%|\n";
+echo "Dispositivo: cuda (GPU falsa) con fp16 · torch 2.11.0+cu128\nProgreso:  40%|\n";
 foreach (['guitar_lead', 'guitar_rhythm'] as $stem) {
     file_put_contents($out.DIRECTORY_SEPARATOR.$stem.'.'.$format, $stem);
 }

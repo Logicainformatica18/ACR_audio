@@ -4,6 +4,10 @@
 // tools/acordes/acordes.py, sin Python ni GPU. Recibe: pistas... --modelo X --modelos-dir Y
 $events = [
     ['tipo' => 'progreso', 'pct' => 1],
+    // Como el real: --cpu fuerza el procesador.
+    in_array('--cpu', $argv, true)
+        ? ['tipo' => 'dispositivo', 'device' => 'cpu', 'torch' => '2.11.0+cu128', 'gpu' => null]
+        : ['tipo' => 'dispositivo', 'device' => 'cuda', 'torch' => '2.11.0+cu128', 'gpu' => 'GPU falsa'],
     ['tipo' => 'acorde', 'inicio' => 0.0, 'fin' => 2.0, 'acorde' => 'N', 'confianza' => 0.97],
     ['tipo' => 'acorde', 'inicio' => 2.0, 'fin' => 6.0, 'acorde' => 'Am', 'confianza' => 0.88],
     ['tipo' => 'progreso', 'pct' => 50],

@@ -82,7 +82,7 @@ class GuitarSplitTest extends TestCase
         $this->assertSame(0.3, (float) $vocals->setting->volume, 'los ajustes de las demás pistas no cambian');
         $this->assertTrue((bool) $vocals->setting->muted);
         $this->assertSame(1, $vocals->silences()->count());
-        $this->assertStringContainsString('Guitarra solista / rítmica (becruily)', $song->log);
+        $this->assertStringContainsString("=== Guitarra solista / rítmica (becruily) ===\nDispositivo: cuda (GPU falsa) con fp16 · torch 2.11.0+cu128", $song->log);
         $this->assertSame('Solista', $song->tracks()->where('stem', 'guitar_lead')->first()->label());
     }
 

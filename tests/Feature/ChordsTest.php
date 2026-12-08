@@ -125,6 +125,8 @@ class ChordsTest extends TestCase
         $this->assertSame(100, $song->chords_progress);
         $this->assertSame('A menor', $song->chords_key);
         $this->assertSame('btc-large (GPU)', $song->chords_model);
+        // «Ver log»: con qué se analizó.
+        $this->assertStringContainsString("=== Acordes (btc-large (GPU)) ===\nDispositivo: cuda (GPU falsa) · torch 2.11.0+cu128", $song->log);
         $this->assertNotNull($song->chords_finished_at);
         $this->assertSame(['N', 'Am', 'F', 'G7'], $song->chords()->pluck('chord')->all());
         $am = $song->chords()->where('chord', 'Am')->first();
