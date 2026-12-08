@@ -389,27 +389,33 @@ export default function Mixer({
         }
     };
 
-    /** Mezclas rápidas: silencian una pista (y quitan los solo) y exportan la canción completa. */
+    /**
+     * Mezclas rápidas: silencian unas pistas (y quitan los solo) y exportan la
+     * canción completa. «Sin guitarra» silencia la guitarra entera o, si está
+     * dividida, la rítmica y la solista.
+     */
     const quickMixes = hasStems
         ? (
               [
-                  ['drums', 'Sin batería'],
-                  ['guitar', 'Sin guitarra'],
-                  ['vocals', 'Sin voz'],
-                  ['bass', 'Sin bajo'],
+                  [['drums'], 'Sin batería'],
+                  [['guitar', 'guitar_rhythm', 'guitar_lead'], 'Sin guitarra'],
+                  [['guitar_lead'], 'Sin guitarra solista'],
+                  [['vocals'], 'Sin voz'],
+                  [['bass'], 'Sin bajo'],
               ] as const
           )
-              .filter(([stem]) => tracks.some((t) => t.stem === stem))
-              .map(([stem, label]) => ({
+              .filter(([stems]) => tracks.some((t) => (stems as readonly string[]).includes(t.stem)))
+              .map(([stems, label]) => ({
                   label,
                   onClick: () => {
-                      const target = tracks.find((t) => t.stem === stem)!.id;
-                      const next = mix.map((t) => (t.id === target ? { ...t, muted: true, solo: false } : { ...t, solo: false }));
+                      const targets = tracks.filter((t) => (stems as readonly string[]).includes(t.stem)).map((t) => t.id);
+                      const next = mix.map((t) => (targets.includes(t.id) ? { ...t, muted: true, solo: false } : { ...t, solo: false }));
                       setMix(next);
                       setExportRange(null);
                       setExportMixId(null);
                       const name = suggestName(song.title, planInput({ mix: next, range: null }));
-                      setMessage(`${label}: se silenció ${labels[target] ?? stem} y se exporta la canción completa.`);
+                      const names = targets.map((id) => labels[id] ?? '').join(' y ');
+                      setMessage(`${label}: se silenció ${names} y se exporta la canción completa.`);
                       void runExport({ format: exportFormat, range: null, name }, { mix: next });
                   },
               }))

@@ -104,8 +104,9 @@ return [
         'drums' => ['label' => 'Batería', 'color' => '#E0A23A'],
         'bass' => ['label' => 'Bajo', 'color' => '#5B8DEF'],
         'guitar' => ['label' => 'Guitarra', 'color' => '#E2603F'],
-        'guitar_rhythm' => ['label' => 'Guitarra rítmica', 'color' => '#D9822B'],
-        'guitar_lead' => ['label' => 'Guitarra solista', 'color' => '#E04A5F'],
+        // Nombres cortos para que quepan en la cabecera de la pista del mezclador.
+        'guitar_rhythm' => ['label' => 'Rítmica', 'color' => '#D9822B'],
+        'guitar_lead' => ['label' => 'Solista', 'color' => '#E04A5F'],
         'piano' => ['label' => 'Piano', 'color' => '#45B39D'],
         'other' => ['label' => 'Otros', 'color' => '#9B7FD1'],
         'instrumental' => ['label' => 'Instrumental', 'color' => '#7FA7C9'],

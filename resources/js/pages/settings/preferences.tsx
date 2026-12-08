@@ -116,9 +116,9 @@ export default function Preferences({ preferences, models, defaultModel, guitarM
                                 ))}
                             </select>
                             <p className="text-muted-foreground text-sm">
-                                Al separar, la guitarra se divide en dos pistas: «Guitarra solista» y «Guitarra rítmica». Tarda más (con GPU,
-                                alrededor de 1,5 minutos más por canción con la opción de mejor calidad). Los modelos se descargan solos la primera
-                                vez (unos 380 MB). Para canciones ya separadas, vuelve a separarlas.
+                                Al separar, la guitarra se divide en dos pistas: «Solista» y «Rítmica». Tarda más (con GPU, alrededor de 1,5 minutos
+                                más por canción con la opción de mejor calidad). Los modelos se descargan solos la primera vez (unos 380 MB). Para
+                                canciones ya separadas, vuelve a separarlas.
                             </p>
                             <InputError message={errors.guitar_split} />
                         </div>

@@ -83,7 +83,7 @@ class GuitarSplitTest extends TestCase
         $this->assertTrue((bool) $vocals->setting->muted);
         $this->assertSame(1, $vocals->silences()->count());
         $this->assertStringContainsString('Guitarra solista / rítmica (becruily)', $song->log);
-        $this->assertSame('Guitarra solista', $song->tracks()->where('stem', 'guitar_lead')->first()->label());
+        $this->assertSame('Solista', $song->tracks()->where('stem', 'guitar_lead')->first()->label());
     }
 
     public function test_a_failure_keeps_the_whole_guitar_and_explains_why(): void
