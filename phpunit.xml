@@ -38,6 +38,7 @@
         <env name="SEPARATOR_AUTO_DOWNLOAD" value="false"/>
         <env name="GUITARS_MODELS_DIR" value="tests/no-existe/modelos-guitarra"/>
         <env name="GUITARS_AUTO_DOWNLOAD" value="false"/>
+        <env name="GPU_RETRY_WAIT" value="0"/>
         <!-- ...ni el motor de acordes real (ruta que no existe) -->
         <env name="CHORDS_PYTHON" value="storage/framework/testing/no-existe/python.exe"/>
         <env name="CHORDS_MODEL" value="btc-large"/>

@@ -202,6 +202,7 @@ El archivo `.env` (en la carpeta del proyecto) guarda tu configuración. Ábrelo
 | `SEPARATOR_MODEL` | Modelo por defecto (cada usuario puede elegir otro en Preferencias) | `htdemucs_6s.yaml` (6 pistas) |
 | `SEPARATOR_OUTPUT_FORMAT` | Formato de las pistas separadas | `FLAC` |
 | `SEPARATOR_TIMEOUT` / `SEPARATOR_STALL_TIMEOUT` | Segundos máximos por canción / sin ninguna salida nueva para darla por colgada | `3600` / `180` |
+| `GPU_RETRY_WAIT` | Si la separación o la guitarra se quedan sin memoria, segundos de espera antes del único reintento | `5` |
 
 Si ya tienes **audio-separator instalado en otra carpeta**, puedes usarlo en lugar del del proyecto:
 ```ini

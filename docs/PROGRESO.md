@@ -474,13 +474,20 @@ Y un cuarto fallo, encontrado al probar: **el bucle de `iniciar.bat` nunca reini
 - **Tests:** 27 de Python (`python -m unittest discover -s tools/separador/tests`, 23 de volumen y 4 de carga de modelos), **138 PHP** (refuerzo de hasta +12 dB aceptado y más de +12 rechazado) y **30 JS** (16 nuevos: deslizador, compresor, pico real, limitador y exportación).
 - **Compresor del navegador medido en Chrome 158** con OfflineAudioContext: apagado, la salida es idéntica a la entrada (solo 6 ms de retardo); encendido, +12 dB salen a −1,01 dBFS y +18 dB a −0,77.
 
+## Memoria insuficiente y revisión de failed_jobs ✅
+
+- **Reintento por falta de memoria** en la separación y en la división de la guitarra (decisiones M1–M3). Si falla dos veces: «Memoria insuficiente: cierra otros programas … y pulsa Reintentar». Se ve en la lista de canciones (con *Reintentar*) y en el recuadro de la guitarra del mezclador.
+- **6 tests** (`GpuMemoryTest`, con procesos falsos que imprimen la salida real de CUDA): reconoce los mensajes, un fallo y luego bien (2 ejecuciones, canción lista), dos fallos (mensaje claro, el log conserva el detalle, *Reintentar* funciona), otros errores no se reintentan (1 ejecución), y lo mismo para la guitarra (la guitarra entera se queda). **144 tests PHP.**
+- **`failed_jobs`:** la única fila es una separación del 27/11 a las 02:15 de la canción con id 14. Falló al **borrar su carpeta temporal `1/14/work`**: Windows la tenía bloqueada (`UnableToDeleteDirectory`). Es el incidente del 27/11 y ya está corregido: ahora se borra con `QueueWatchdog::deleteDirectory`, que reintenta unos segundos y nunca lanza ese error. **No se puede reintentar:** esa canción se borró después (no está en la papelera ni quedan archivos, pistas o acordes). La fila **sigue en la tabla**; se puede quitar con `php artisan queue:forget e041728f-f0ca-45cc-a8fa-44619f9a32a8`.
+- **Limitador exacto con AudioWorklet:** no se hizo. La app se abre en `http://acr_audio.test`, que no es un contexto seguro (sí lo serían `http://localhost` o `https://`), así que queda el compresor del navegador (V8).
+
 ## Problemas conocidos / pendientes
 
 - **Volumen:**
   - **El limitador del reproductor es aproximado** (el compresor del navegador): con refuerzos grandes los picos pueden quedar algo por encima de −1 dB, aunque no satura. El archivo exportado sí queda en −1 dBTP exacto.
   - **Refuerzo y limitador cambian el sonido:** con +12 dB en una pista fuerte, el limitador puede bajar los picos varios dB. Para practicar suele bastar con +3 a +6 dB.
   - **El volumen se calcula en el procesador** (unos 13–19 s por pista de 6,5 min), no en la GPU.
-  - **Un fallo puntual de la GPU** («Memory allocation failure») ocurrió una vez con solo 4,9 GB de RAM libre en el sistema. Al repetir funcionó. Si se repite, cierra programas o usa `--lote 1`.
+  - **Un fallo puntual de la GPU** («Memory allocation failure») ocurrió una vez con solo 4,9 GB de RAM libre en el sistema. Al repetir funcionó. Desde la web ahora se reintenta solo una vez y, si se repite, la canción muestra «Memoria insuficiente…» (M1). Desde la línea de comandos, cierra programas o usa `--lote 1`.
 - **Guitarra solista / rítmica:**
   - **Calidad:** el modelo de listra92 tiene un SDR de 3,2 dB según su autor, bastante más bajo que los de voz o batería. Donde las dos guitarras tocan parecido, algo de una se oye en la otra.
   - **Por paneo:** solo funciona si la mezcla abre las rítmicas a los lados. Si todo va al centro, la «rítmica» queda casi vacía.

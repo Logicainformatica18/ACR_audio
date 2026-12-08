@@ -18,6 +18,10 @@ return [
     'max_upload_mb' => (int) env('AUDIO_MAX_UPLOAD_MB', 250),
     'allowed_extensions' => ['mp3', 'wav', 'flac', 'm4a', 'ogg'],
 
+    // Si un proceso de IA se queda sin memoria (GPU o RAM), se reintenta una vez
+    // tras esperar estos segundos a que se libere (App\Services\GpuMemory).
+    'gpu_retry_wait' => (int) env('GPU_RETRY_WAIT', 5),
+
     // Motor de separación (audio-separator). Vacías = las del proyecto
     // (tools/separador, que crea instalar.bat). Admiten rutas absolutas, por
     // ejemplo un separador instalado fuera del proyecto, o relativas al proyecto.

@@ -4,6 +4,7 @@ namespace App\Jobs;
 
 use App\Models\Song;
 use App\Models\Track;
+use App\Services\GpuMemory;
 use App\Services\GuitarSplitter;
 use App\Services\QueueWatchdog;
 use App\Services\Separator;
@@ -117,70 +118,91 @@ class SplitGuitars implements ShouldQueue
 
         $timeout = (int) config('audio.guitars.timeout');
         $stallAfter = (int) config('audio.guitars.stall_timeout', 300);
-        $process = $splitter->process($input, $disk->path($work), $mode, $disk->path($guitar->path()), $timeout);
-
         $log = '';
         $shown = 0;
-        $lastActivity = microtime(true);
-        $lastCheck = 0.0;
         Cache::put(self::progressKey($song->id), 0, now()->addHours(2));
         Cache::put(self::beatKey($song->id), now()->timestamp, now()->addHours(2));
 
-        try {
-            $process->start();
-            Song::whereKey($song->id)->update(['guitar_pid' => $process->getPid()]);
+        // Un segundo intento solo si el primero se quedó sin memoria (GpuMemory).
+        for ($attempt = 1; ; $attempt++) {
+            $process = $splitter->process($input, $disk->path($work), $mode, $disk->path($guitar->path()), $timeout);
+            $from = strlen($log);
+            $lastActivity = microtime(true);
+            $lastCheck = 0.0;
 
-            while ($process->isRunning()) {
-                $out = $process->getIncrementalOutput().$process->getIncrementalErrorOutput();
-                $now = microtime(true);
-                if ($out !== '') {
-                    $log .= $out;
-                    $lastActivity = $now;
-                    if (strlen($log) > 200_000) {
-                        $log = substr($log, -150_000);
+            try {
+                $process->start();
+                Song::whereKey($song->id)->update(['guitar_pid' => $process->getPid()]);
+
+                while ($process->isRunning()) {
+                    $out = $process->getIncrementalOutput().$process->getIncrementalErrorOutput();
+                    $now = microtime(true);
+                    if ($out !== '') {
+                        $log .= $out;
+                        $lastActivity = $now;
+                        if (strlen($log) > 200_000) {
+                            $log = substr($log, -150_000);
+                        }
                     }
-                }
-                if ($now - $lastCheck >= 1) {
-                    $lastCheck = $now;
-                    $percent = Separator::progressFromOutput(substr($log, -4000));
-                    if ($percent !== null && $percent > $shown) {
-                        $shown = $percent;
-                        Cache::put(self::progressKey($song->id), $shown, now()->addHours(2));
+                    if ($now - $lastCheck >= 1) {
+                        $lastCheck = $now;
+                        $percent = Separator::progressFromOutput(substr($log, -4000));
+                        if ($percent !== null && $percent > $shown) {
+                            $shown = $percent;
+                            Cache::put(self::progressKey($song->id), $shown, now()->addHours(2));
+                        }
+                        Cache::put(self::beatKey($song->id), now()->timestamp, now()->addHours(2));
+                        if (Song::whereKey($song->id)->value('guitar_status') !== Song::STATUS_PROCESSING) {
+                            $process->stop(3); // cancelada o canción borrada
+                            $this->cleanUp($song, $work);
+
+                            return;
+                        }
                     }
-                    Cache::put(self::beatKey($song->id), now()->timestamp, now()->addHours(2));
-                    if (Song::whereKey($song->id)->value('guitar_status') !== Song::STATUS_PROCESSING) {
-                        $process->stop(3); // cancelada o canción borrada
+                    if ($now - $lastActivity > $stallAfter) {
+                        $process->stop(3);
                         $this->cleanUp($song, $work);
+                        $this->markFailed($song, "Se colgó: no avanzó en {$stallAfter} s (se quedó en {$shown} %). Pulsa Reintentar.", $log);
 
                         return;
                     }
+                    $process->checkTimeout();
+                    usleep(250_000);
                 }
-                if ($now - $lastActivity > $stallAfter) {
-                    $process->stop(3);
-                    $this->cleanUp($song, $work);
-                    $this->markFailed($song, "Se colgó: no avanzó en {$stallAfter} s (se quedó en {$shown} %). Pulsa Reintentar.", $log);
+                $log .= $process->getIncrementalOutput().$process->getIncrementalErrorOutput();
+            } catch (ProcessTimedOutException) {
+                $this->cleanUp($song, $work);
+                $this->markFailed($song, 'Superó el tiempo máximo ('.round($timeout / 60).' min). Puedes subir GUITARS_TIMEOUT en el .env.', $log);
+
+                return;
+            }
+
+            if (Song::whereKey($song->id)->value('guitar_status') !== Song::STATUS_PROCESSING) {
+                $this->cleanUp($song, $work); // cancelada justo al terminar
+
+                return;
+            }
+            if ($process->isSuccessful()) {
+                break;
+            }
+
+            $outOfMemory = GpuMemory::isOutOfMemory(substr($log, min($from, strlen($log))));
+            if ($outOfMemory && $attempt === 1) {
+                $log .= "\n".GpuMemory::RETRY_NOTE."\n";
+                QueueWatchdog::deleteDirectory($work);
+                Cache::put(self::beatKey($song->id), now()->timestamp, now()->addHours(2));
+                GpuMemory::release();
+                if (Song::whereKey($song->id)->value('guitar_status') !== Song::STATUS_PROCESSING) {
+                    $this->cleanUp($song, $work); // cancelada mientras esperaba
 
                     return;
                 }
-                $process->checkTimeout();
-                usleep(250_000);
+                $disk->makeDirectory($work);
+
+                continue;
             }
-            $log .= $process->getIncrementalOutput().$process->getIncrementalErrorOutput();
-        } catch (ProcessTimedOutException) {
             $this->cleanUp($song, $work);
-            $this->markFailed($song, 'Superó el tiempo máximo ('.round($timeout / 60).' min). Puedes subir GUITARS_TIMEOUT en el .env.', $log);
-
-            return;
-        }
-
-        if (Song::whereKey($song->id)->value('guitar_status') !== Song::STATUS_PROCESSING) {
-            $this->cleanUp($song, $work); // cancelada justo al terminar
-
-            return;
-        }
-        if (! $process->isSuccessful()) {
-            $this->cleanUp($song, $work);
-            $this->markFailed($song, SeparateSong::errorSummary($log, $process->getExitCode()), $log);
+            $this->markFailed($song, $outOfMemory ? GpuMemory::MESSAGE : SeparateSong::errorSummary($log, $process->getExitCode()), $log);
 
             return;
         }

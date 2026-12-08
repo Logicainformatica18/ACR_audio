@@ -21,6 +21,7 @@ app/
   Services/
     Separator.php                     envoltorio de audio-separator (rutas, modelos disponibles y descarga)
     GuitarSplitter.php                envoltorio de tools/separador/guitarras.py (solista / rítmica)
+    GpuMemory.php                     reconoce «sin memoria» en la salida de un proceso; un reintento y mensaje claro
     ChordEngine.php                   envoltorio de tools/acordes/acordes.py
     Waveform.php                      forma de onda precalculada con ffmpeg
   Console/Commands/
@@ -351,7 +352,7 @@ Servidor (MixExportController@store, policy de la canción)
 
 ## Tests
 
-- `php artisan test`: 138 tests. Usan SQLite en memoria, un disco `audio` falso (`Storage::fake` en `tests/TestCase.php`), cola `sync` con `SEPARATOR_BIN` en una ruta inexistente y `SEPARATOR_AUTO_DOWNLOAD=false`, `CHORDS_PYTHON` apuntando a una ruta inexistente y `withoutVite()`.
+- `php artisan test`: 144 tests. Usan SQLite en memoria, un disco `audio` falso (`Storage::fake` en `tests/TestCase.php`), cola `sync` con `SEPARATOR_BIN` en una ruta inexistente y `SEPARATOR_AUTO_DOWNLOAD=false`, `CHORDS_PYTHON` apuntando a una ruta inexistente y `withoutVite()`.
 - El job de acordes se prueba con un **motor falso en PHP** (`tests/Fixtures/fake_chords_*.php`) que imprime los mismos eventos JSON. La guitarra solista / rítmica, con `tests/Fixtures/fake_guitars.php` (escribe las dos pistas o falla si la entrada contiene «FALLA»).
 - `npm run test:js`: 30 tests de vitest. `export.test.ts`: qué entra en la mezcla exportada, volúmenes, silencios, nombres, anti-saturación, el WAV y cuándo actúa el limitador. `limiter.test.ts`: deslizador de refuerzo, compresor, pico real (casos 15-19 de EBU Tech 3341) y limitador.
 - Python (con el Python del separador): `python -m unittest discover -s tools/separador/tests`. 27 tests: los modelos de guitarra cargan completos con la audio-separator instalada (se saltan si no están descargados) y la sonoridad, el pico real y el limitador contra las señales de EBU Tech 3341. Si pyloudnorm está instalado, compara también con él.
@@ -377,6 +378,7 @@ Servidor (MixExportController@store, policy de la canción)
 | `SEPARATOR_OUTPUT_FORMAT` | Formato de las pistas (`FLAC`) |
 | `SEPARATOR_TIMEOUT` | Segundos máximos por canción (3600) |
 | `SEPARATOR_STALL_TIMEOUT` | Segundos sin salida nueva para dar la separación por colgada (180) |
+| `GPU_RETRY_WAIT` | Sin memoria (GPU o RAM): segundos de espera antes del único reintento de la separación o de la guitarra (5; `App\Services\GpuMemory`) |
 | `GUITARS_PYTHON` | Python de `guitarras.py` (vacía = el `python.exe` junto a `SEPARATOR_BIN`) |
 | `GUITARS_MODELS_DIR` / `GUITARS_AUTO_DOWNLOAD` | Modelos de becruily y listra92 (vacía = `tools/separador/modelos`) y si se descargan solos (vacía = solo dentro del proyecto) |
 | `GUITARS_OVERLAP` | Solapes por trozo: 4 (calidad) o 2 (la mitad de tiempo) |

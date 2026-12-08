@@ -4,6 +4,7 @@ namespace App\Jobs;
 
 use App\Models\Song;
 use App\Models\Track;
+use App\Services\GpuMemory;
 use App\Services\GuitarSplitter;
 use App\Services\QueueWatchdog;
 use App\Services\Separator;
@@ -122,30 +123,49 @@ class SeparateSong implements ShouldQueue
 
         $timeout = (int) config('audio.separator.timeout');
         $stallAfter = (int) config('audio.separator.stall_timeout', 180);
-        $process = $separator->process($input, $disk->path($work), $model, $timeout);
 
         $log = '';
-        try {
-            $result = $this->watch($process, $song, $work, $log, $stallAfter);
-        } catch (ProcessTimedOutException) {
-            QueueWatchdog::deleteDirectory($work);
-            $this->markFailed($song, 'La separación superó el tiempo máximo ('.round($timeout / 60).' min). Puedes subir SEPARATOR_TIMEOUT en el .env.', $log);
+        // Un segundo intento solo si el primero se quedó sin memoria (GpuMemory).
+        for ($attempt = 1; ; $attempt++) {
+            $process = $separator->process($input, $disk->path($work), $model, $timeout);
+            $from = strlen($log);
+            try {
+                $result = $this->watch($process, $song, $work, $log, $stallAfter);
+            } catch (ProcessTimedOutException) {
+                QueueWatchdog::deleteDirectory($work);
+                $this->markFailed($song, 'La separación superó el tiempo máximo ('.round($timeout / 60).' min). Puedes subir SEPARATOR_TIMEOUT en el .env.', $log);
 
-            return;
-        }
-        if ($result === 'canceled') {
-            return;
-        }
-        if ($result === 'stalled') {
-            QueueWatchdog::deleteDirectory($work);
-            $this->markFailed($song, "La separación se colgó: no avanzó en {$stallAfter} s (se quedó en {$this->shown} %). Se detuvo el proceso. Pulsa Reintentar.", $log);
+                return;
+            }
+            if ($result === 'canceled') {
+                return;
+            }
+            if ($result === 'stalled') {
+                QueueWatchdog::deleteDirectory($work);
+                $this->markFailed($song, "La separación se colgó: no avanzó en {$stallAfter} s (se quedó en {$this->shown} %). Se detuvo el proceso. Pulsa Reintentar.", $log);
 
-            return;
-        }
+                return;
+            }
+            if ($process->isSuccessful()) {
+                break;
+            }
 
-        if (! $process->isSuccessful()) {
+            $outOfMemory = GpuMemory::isOutOfMemory(substr($log, min($from, strlen($log))));
             QueueWatchdog::deleteDirectory($work);
-            $this->markFailed($song, self::errorSummary($log, $process->getExitCode()), $log);
+            if ($outOfMemory && $attempt === 1) {
+                $log .= "\n".GpuMemory::RETRY_NOTE."\n";
+                Song::whereKey($song->id)->update(['heartbeat_at' => now()]);
+                GpuMemory::release();
+                if (Song::whereKey($song->id)->value('status') !== Song::STATUS_PROCESSING) {
+                    $this->cleanUpCanceled($song, $work); // cancelada mientras esperaba
+
+                    return;
+                }
+                $disk->makeDirectory($work);
+
+                continue;
+            }
+            $this->markFailed($song, $outOfMemory ? GpuMemory::MESSAGE : self::errorSummary($log, $process->getExitCode()), $log);
 
             return;
         }
