@@ -363,6 +363,24 @@ Y un cuarto fallo, encontrado al probar: **el bucle de `iniciar.bat` nunca reini
     4. Panel en tema oscuro y a 400 px de ancho, sin errores en la consola.
   - Las canciones de prueba quedaron como estaban; las mezclas y los archivos de prueba se borraron.
 
+## Fase 11 — Instalación en otra PC ✅
+
+- **`README.md` en la raíz** para principiantes: requisitos con enlaces oficiales, instalación rápida con `instalar.bat` e instalación paso a paso, todas las variables del `.env`, límites de Herd, cómo arrancar, cómo actualizar y solución de problemas. La guía de uso pasó a `docs/USO.md`.
+- **`instalar.bat` → `instalar.ps1`:** comprueba los requisitos, crea el `.env` y la APP_KEY, prueba MySQL, instala Composer y npm y compila. Crea los tres entornos de Python (separador, acordes y YouTube) con torch para CUDA 12.8 o para procesador, y ejecuta migraciones y el usuario demo. Si un paso falla, se detiene y explica en español cómo resolverlo. Se puede volver a ejecutar.
+- **`tools/separador`** dentro del repositorio, con sus `requirements` (sin torch) y `constraints.txt`. Tu instalación sigue usando la carpeta `separador` original a través del `.env`.
+- **Usuario demo** `demo@acr.test` / `demo12345`, solo con `APP_ENV=local`.
+- **Prueba de instalación limpia** (clon nuevo en una carpeta temporal y base de datos `audio_prueba`, siguiendo el README). Encontró **dos fallos, ya corregidos**:
+  1. La APP_KEY se generaba con `php artisan key:generate` antes de `composer install`, y fallaba porque aún no existía `vendor/`. Ahora la genera el propio instalador, y el README pone `composer install` primero.
+  2. **torch se cambiaba por una versión sin CUDA** al instalar audio-separator (decisión I14). Sin la corrección, la separación habría ido por el procesador en la otra PC sin ningún aviso.
+- **Resultado final de la prueba:**
+  - El instalador terminó con código 0, con separador y acordes en `torch 2.11.0+cu128 GPU`, YouTube con yt-dlp y Deno, migraciones y usuario demo.
+  - Con el usuario demo: subir un WAV de prueba eligiendo «Separar pistas».
+  - El worker lo separó en la GPU en 34 s (6 pistas). Los acordes dieron «A mayor», que es correcto: el WAV es un acorde La–Do#–Mi.
+  - El mezclador abrió las 6 pistas sin errores en la consola.
+  - Al terminar se borraron la carpeta temporal y la base de datos `audio_prueba`.
+- **Nota:** como Herd Desktop no estaba abierto durante la prueba, el clon se sirvió con el servidor de PHP (`php -S`, el mismo PHP de Herd) en vez de `herd link`. El README sigue usando Herd.
+- **129 tests PHP** en total (6 nuevos: `SeparatorSetupTest` y `DemoUserSeederTest`).
+
 ## Problemas conocidos / pendientes
 - **Exportar mezcla usa la memoria del navegador:** la mezcla se renderiza en la RAM (unos 90 MB más para 4–5 minutos) y se envía como WAV. El máximo es unos 21 minutos por exportación, por el límite de subida de 250 MB. Para algo más largo, exporta por tramos.
 - **YouTube cambia a menudo.** Si las descargas empiezan a fallar con «yt-dlp parece desactualizado», pulsa «Actualizar yt-dlp» en Configuración.
@@ -385,7 +403,7 @@ Y un cuarto fallo, encontrado al probar: **el bucle de `iniciar.bat` nunca reini
 
 - **Avisos de onnxruntime en el log** (`Failed to load cublas64_13.dll`, "onnxruntime-gpu is built with CUDA 13.x"): vienen del entorno de audio-separator. No afectan, porque `htdemucs_6s` usa PyTorch con CUDA 12.8, que funciona. Solo importarían con modelos ONNX (MDX). No se toca porque está en la carpeta `separador`.
 - **Tras actualizar el código** hay que cerrar **las dos ventanas** y volver a abrir `iniciar.bat`: cada worker carga el código al arrancar.
-- **Solo hay un modelo disponible** (`htdemucs_6s.yaml`), porque es el único descargado en `SEPARATOR_MODELS_DIR`. Para usar otro (`htdemucs_ft.yaml`, `htdemucs.yaml`), descárgalo tú con audio-separator en esa carpeta; aparecerá solo en Preferencias. La app nunca descarga modelos por su cuenta.
+- **En esta PC solo hay un modelo disponible** (`htdemucs_6s.yaml`), porque `SEPARATOR_MODELS_DIR` apunta a la carpeta `separador` original y es el único descargado ahí. La app nunca escribe en una carpeta externa. Para usar otro (`htdemucs_ft.yaml`, `htdemucs.yaml`), descárgalo tú con audio-separator en esa carpeta y aparecerá solo en Preferencias. En una instalación nueva (`tools/separador`) los modelos se descargan solos la primera vez (decisión I3).
 - **Servidor de desarrollo de Vite (`npm run dev`):** para uso diario no hace falta, basta con `npm run build`. Mientras existe el archivo `public/hot`, la web carga su código desde ese servidor. Si el servidor está cerrado o colgado, la web sale en blanco o el login se queda cargando: borra `public/hot` (ver el incidente del 28/11/2026).
 - **Memoria del mezclador:** Web Audio guarda las pistas decodificadas en la RAM del navegador. Son unos 90 MB por pista para una canción de 4–5 minutos, así que unos 550 MB para 6 pistas. Con canciones muy largas (más de 20 minutos) el navegador podría quedarse sin memoria. Pasaba igual con el `mezclador.html` original.
 

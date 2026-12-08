@@ -18,7 +18,7 @@ app/
     SeparateSong.php                  cola "separation": separa, calcula ondas y encola los acordes
     AnalyzeChords.php                 cola "acordes": ejecuta el motor y guarda cada acorde al llegar
   Services/
-    Separator.php                     envoltorio de audio-separator
+    Separator.php                     envoltorio de audio-separator (rutas, modelos disponibles y descarga)
     ChordEngine.php                   envoltorio de tools/acordes/acordes.py
     Waveform.php                      forma de onda precalculada con ffmpeg
   Console/Commands/
@@ -40,7 +40,13 @@ tools/acordes/                        motor de acordes en Python (con su propio 
   btc/modelo.py                       BTC adaptado (solo inferencia), licencia MIT en btc/LICENSE
   descargar_modelos.py                descarga y verifica los pesos (SHA-256) a modelos/
   instalar.bat, requirements.txt      instalación del entorno
-docs/                                 esta documentación
+tools/separador/                      motor de separación: requirements.txt / requirements-cpu.txt
+                                      (.venv y modelos/ fuera de git; los crea instalar.bat)
+tools/youtube/                        motor de YouTube (yt-dlp + Deno, con su propio .venv)
+database/seeders/DemoUserSeeder.php   usuario demo (solo APP_ENV=local)
+instalar.bat → instalar.ps1           instalación completa en una PC nueva (ver README)
+iniciar.bat                           arranca los 3 trabajadores de la cola
+docs/                                 esta documentación (USO.md = guía de uso)
 ```
 
 ## Tablas
@@ -334,7 +340,7 @@ Servidor (MixExportController@store, policy de la canción)
 
 ## Tests
 
-- `php artisan test`: 123 tests. Usan SQLite en memoria, un disco `audio` falso (`Storage::fake` en `tests/TestCase.php`), cola `sync` con `SEPARATOR_BIN` vacío, `CHORDS_PYTHON` apuntando a una ruta inexistente y `withoutVite()`.
+- `php artisan test`: 129 tests. Usan SQLite en memoria, un disco `audio` falso (`Storage::fake` en `tests/TestCase.php`), cola `sync` con `SEPARATOR_BIN` en una ruta inexistente y `SEPARATOR_AUTO_DOWNLOAD=false`, `CHORDS_PYTHON` apuntando a una ruta inexistente y `withoutVite()`.
 - El job de acordes se prueba con un **motor falso en PHP** (`tests/Fixtures/fake_chords_*.php`) que imprime los mismos eventos JSON.
 - `npm run test:js`: 14 tests de vitest (`resources/js/lib/mixer/export.test.ts`) sobre qué entra en la mezcla exportada, volúmenes, silencios, nombres, anti-saturación y el WAV.
 - **Nunca** tocan la base `audio`, los archivos reales, el audio-separator ni el motor de acordes real.
@@ -352,8 +358,9 @@ Servidor (MixExportController@store, policy de la canción)
 |---|---|
 | `AUDIO_STORAGE_PATH` | Carpeta base de los audios |
 | `AUDIO_MAX_UPLOAD_MB` | Tamaño máximo por archivo (250). Debe ser menor que `upload_max_filesize` de PHP (256M) |
-| `SEPARATOR_BIN` | Ruta a `audio-separator.exe` |
-| `SEPARATOR_MODELS_DIR` | Carpeta de modelos (`--model_file_dir`) |
+| `SEPARATOR_BIN` | Ruta a `audio-separator.exe` (vacía = `tools/separador/.venv/Scripts/audio-separator.exe`) |
+| `SEPARATOR_MODELS_DIR` | Carpeta de modelos, `--model_file_dir` (vacía = `tools/separador/modelos`) |
+| `SEPARATOR_AUTO_DOWNLOAD` | Descargar un modelo que falta al usarlo (vacía = solo si la carpeta de modelos está dentro del proyecto) |
 | `SEPARATOR_MODEL` | Modelo por defecto (`htdemucs_6s.yaml`) |
 | `SEPARATOR_OUTPUT_FORMAT` | Formato de las pistas (`FLAC`) |
 | `SEPARATOR_TIMEOUT` | Segundos máximos por canción (3600) |
