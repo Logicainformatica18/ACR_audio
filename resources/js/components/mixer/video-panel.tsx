@@ -1,10 +1,11 @@
 import { Button } from '@/components/ui/button';
 import { adoptGhost, isGhost } from '@/lib/mixer/video-handoff';
+import { cornerStyle, nearestCorner, readVideoPrefs, saveVideoPrefs, type VideoPrefs } from '@/lib/mixer/video-layout';
 import { cn } from '@/lib/utils';
 import { router } from '@inertiajs/react';
 import axios, { AxiosError } from 'axios';
-import { Download, Eye, EyeOff, LoaderCircle, Maximize, RotateCcw, Video } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { Download, Eye, EyeOff, LoaderCircle, Maximize, PictureInPicture2, RotateCcw, Scaling, Undo2, Video } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { toast } from 'sonner';
 
 export interface SongVideo {
@@ -23,36 +24,33 @@ interface Props {
     onElement: (el: HTMLVideoElement | null) => void;
 }
 
-const SHOW_KEY = 'acr.mixer.video';
-
-function readShow(): boolean {
-    try {
-        return window.localStorage.getItem(SHOW_KEY) !== '0';
-    } catch {
-        return true;
-    }
-}
+/** Clases del <video> (aquí, en texto, para que Tailwind las genere: el elemento se crea a mano). */
+const VIDEO_CLASS = 'mx-auto block aspect-video w-full max-h-[25vh] object-contain lg:max-h-none [:fullscreen_&]:h-full [:fullscreen_&]:max-h-none';
 
 /**
- * Video de YouTube arriba del mezclador, sin sonido y sincronizado con el audio.
- * Las canciones subidas como archivo no tienen (no se muestra nada).
+ * Video de YouTube a la derecha de las pistas (arriba en pantallas angostas),
+ * sin sonido y sincronizado con el audio: pequeño, mediano, pantalla completa,
+ * flotante (se arrastra a una esquina) u oculto. Las canciones subidas como
+ * archivo no tienen (no se muestra nada).
  */
 export function VideoPanel({ songId, video, onElement }: Props) {
-    const [show, setShow] = useState(readShow);
+    const [prefs, setPrefsState] = useState<VideoPrefs>(readVideoPrefs);
     const [busy, setBusy] = useState(false);
+    const [drag, setDrag] = useState<{ x: number; y: number } | null>(null);
     const box = useRef<HTMLDivElement>(null);
     const host = useRef<HTMLDivElement>(null);
+    /** Se entró en pantalla completa con el botón de tamaño: al salir, vuelve a pequeño. */
+    const cycledFull = useRef(false);
     const status = video?.status ?? null;
+    const show = prefs.show;
 
-    const toggle = () =>
-        setShow((s) => {
-            try {
-                window.localStorage.setItem(SHOW_KEY, s ? '0' : '1');
-            } catch {
-                /* solo esta visita */
-            }
-            return !s;
+    const setPrefs = useCallback((patch: Partial<VideoPrefs>) => {
+        setPrefsState((p) => {
+            const n = { ...p, ...patch };
+            saveVideoPrefs(n);
+            return n;
         });
+    }, []);
 
     // Mientras se descarga, se consulta cada 4 s; al terminar aparece solo.
     useEffect(() => {
@@ -71,6 +69,18 @@ export function VideoPanel({ songId, video, onElement }: Props) {
         return () => window.clearInterval(timer);
     }, [status, songId]);
 
+    // Al salir de la pantalla completa a la que se llegó con el botón de tamaño: pequeño.
+    useEffect(() => {
+        const onChange = () => {
+            if (!document.fullscreenElement && cycledFull.current) {
+                cycledFull.current = false;
+                setPrefs({ size: 'small' });
+            }
+        };
+        document.addEventListener('fullscreenchange', onChange);
+        return () => document.removeEventListener('fullscreenchange', onChange);
+    }, [setPrefs]);
+
     // El <video> (sin sonido). Si la canción anterior dejó el suyo fundiéndose, se pone encima.
     const url = video?.url ?? null;
     useEffect(() => {
@@ -82,7 +92,7 @@ export function VideoPanel({ songId, video, onElement }: Props) {
         el.playsInline = true;
         el.preload = 'auto';
         el.disablePictureInPicture = true;
-        el.className = 'mx-auto block aspect-video max-h-[45vh] w-full object-contain [:fullscreen_&]:h-full [:fullscreen_&]:max-h-none';
+        el.className = VIDEO_CLASS;
         el.setAttribute('aria-label', 'Video sincronizado con la canción (sin sonido)');
         const onMeta = () => onElement(el);
         el.addEventListener('loadedmetadata', onMeta);
@@ -116,65 +126,136 @@ export function VideoPanel({ songId, video, onElement }: Props) {
         }
     };
 
+    const fullscreen = () => void box.current?.requestFullscreen?.().catch(() => toast.error('El navegador no permitió la pantalla completa.'));
+
+    /** Pequeño → mediano → pantalla completa → (al salir) pequeño. */
+    const cycleSize = () => {
+        if (prefs.size === 'small') setPrefs({ size: 'medium' });
+        else {
+            cycledFull.current = true;
+            fullscreen();
+        }
+    };
+
+    // ----- Arrastrar el video flotante a una esquina -----
+    const startDrag = (e: ReactPointerEvent<HTMLDivElement>) => {
+        if (!prefs.floating || e.button !== 0 || document.fullscreenElement) return;
+        const rect = e.currentTarget.getBoundingClientRect();
+        const dx = e.clientX - rect.left;
+        const dy = e.clientY - rect.top;
+        e.currentTarget.setPointerCapture(e.pointerId);
+        const move = (ev: PointerEvent) => setDrag({ x: ev.clientX - dx, y: ev.clientY - dy });
+        const up = (ev: PointerEvent) => {
+            window.removeEventListener('pointermove', move);
+            window.removeEventListener('pointerup', up);
+            setDrag(null);
+            const cx = ev.clientX - dx + rect.width / 2;
+            const cy = ev.clientY - dy + rect.height / 2;
+            setPrefs({ corner: nearestCorner(cx, cy, window.innerWidth, window.innerHeight) });
+        };
+        window.addEventListener('pointermove', move);
+        window.addEventListener('pointerup', up);
+    };
+
+    const aside = cn(
+        'order-first w-full shrink-0 space-y-1.5 lg:sticky lg:top-20 lg:order-none',
+        show && !prefs.floating && (prefs.size === 'small' ? 'lg:w-[380px]' : 'lg:w-[640px]'),
+        (!show || prefs.floating) && 'lg:w-auto',
+    );
+
     if (!video.url) {
         return (
-            <div className="text-muted-foreground flex flex-wrap items-center gap-2 rounded-xl border border-dashed px-3 py-2 text-sm">
-                <Video className="size-4 shrink-0" aria-hidden />
-                {status === 'pending' || status === 'processing' ? (
-                    <>
-                        <LoaderCircle className="size-4 animate-spin" aria-hidden />
-                        {status === 'pending' ? 'Video en la cola de descargas…' : 'Descargando el video de YouTube…'}
-                    </>
-                ) : status === 'failed' ? (
-                    <>
-                        <span className="text-red-700 dark:text-red-400">No se pudo descargar el video: {video.error}</span>
-                        <Button size="sm" variant="outline" disabled={busy} onClick={request}>
-                            <RotateCcw /> Reintentar
-                        </Button>
-                    </>
-                ) : (
-                    <>
-                        Esta canción aún no tiene su video.
-                        <Button size="sm" variant="outline" disabled={busy} onClick={request}>
-                            <Download /> Descargar video
-                        </Button>
-                    </>
-                )}
-            </div>
+            <aside aria-label="Video de YouTube" className={cn(aside, 'lg:w-[380px]')}>
+                <div className="text-muted-foreground flex flex-wrap items-center gap-2 rounded-xl border border-dashed px-3 py-2 text-sm">
+                    <Video className="size-4 shrink-0" aria-hidden />
+                    {status === 'pending' || status === 'processing' ? (
+                        <>
+                            <LoaderCircle className="size-4 animate-spin" aria-hidden />
+                            {status === 'pending' ? 'Video en la cola de descargas…' : 'Descargando el video de YouTube…'}
+                        </>
+                    ) : status === 'failed' ? (
+                        <>
+                            <span className="text-red-700 dark:text-red-400">No se pudo descargar el video: {video.error}</span>
+                            <Button size="sm" variant="outline" disabled={busy} onClick={request}>
+                                <RotateCcw /> Reintentar
+                            </Button>
+                        </>
+                    ) : (
+                        <>
+                            Esta canción aún no tiene su video.
+                            <Button size="sm" variant="outline" disabled={busy} onClick={request}>
+                                <Download /> Descargar video
+                            </Button>
+                        </>
+                    )}
+                </div>
+            </aside>
         );
     }
 
+    const floatPos = drag ? { left: drag.x, top: drag.y } : cornerStyle(prefs.corner);
+
     return (
-        <section aria-label="Video de YouTube" className="space-y-2">
-            <div className="flex items-center gap-2">
-                <Button size="sm" variant="ghost" onClick={toggle} aria-pressed={show} title={show ? 'Ocultar el video' : 'Mostrar el video'}>
-                    {show ? <EyeOff /> : <Eye />} {show ? 'Ocultar video' : 'Mostrar video'}
-                </Button>
+        <aside aria-label="Video de YouTube" className={aside}>
+            <div className="flex flex-wrap items-center gap-1">
+                {show && !prefs.floating && (
+                    <Button size="sm" variant="ghost" onClick={cycleSize} title="Pequeño → mediano → pantalla completa (Esc para salir)">
+                        <Scaling /> {prefs.size === 'small' ? 'Pequeño' : 'Mediano'}
+                    </Button>
+                )}
                 {show && (
                     <Button
                         size="sm"
-                        variant="ghost"
-                        onClick={() =>
-                            void box.current?.requestFullscreen?.().catch(() => toast.error('El navegador no permitió la pantalla completa.'))
-                        }
-                        title="Pantalla completa (Esc para salir; la barra espaciadora sigue pausando)"
+                        variant={prefs.floating ? 'secondary' : 'ghost'}
+                        aria-pressed={prefs.floating}
+                        onClick={() => setPrefs({ floating: !prefs.floating })}
+                        title={prefs.floating ? 'Volver a ponerlo junto a las pistas' : 'Video flotante: arrástralo a cualquier esquina'}
                     >
-                        <Maximize /> Pantalla completa
+                        {prefs.floating ? <Undo2 /> : <PictureInPicture2 />} {prefs.floating ? 'Acoplar' : 'Flotante'}
                     </Button>
                 )}
+                {show && (
+                    <Button
+                        size="icon"
+                        variant="ghost"
+                        className="size-8"
+                        onClick={fullscreen}
+                        aria-label="Pantalla completa"
+                        title="Pantalla completa (Esc para salir; la barra espaciadora sigue pausando)"
+                    >
+                        <Maximize />
+                    </Button>
+                )}
+                <Button
+                    size={show ? 'icon' : 'sm'}
+                    variant="ghost"
+                    className={show ? 'size-8' : undefined}
+                    onClick={() => setPrefs({ show: !show })}
+                    aria-pressed={show}
+                    aria-label={show ? 'Ocultar el video' : 'Mostrar el video'}
+                    title={show ? 'Ocultar el video' : 'Mostrar el video'}
+                >
+                    {show ? <EyeOff /> : <Eye />}
+                    {!show && 'Mostrar video'}
+                </Button>
             </div>
             {show && (
                 <div
                     ref={box}
+                    onPointerDown={startDrag}
+                    style={prefs.floating ? floatPos : undefined}
                     className={cn(
                         'relative overflow-hidden rounded-xl bg-black',
-                        '[&:fullscreen]:flex [&:fullscreen]:items-center [&:fullscreen]:rounded-none',
+                        prefs.floating && 'fixed z-50 w-[min(360px,60vw)] cursor-move touch-none shadow-2xl ring-1 ring-black/20',
+                        '[&:fullscreen]:flex [&:fullscreen]:w-auto [&:fullscreen]:cursor-auto [&:fullscreen]:items-center [&:fullscreen]:rounded-none',
                     )}
+                    title={prefs.floating ? 'Arrástralo a otra esquina' : undefined}
                 >
                     {/* El <video> se crea a mano (ver el efecto): así puede quedarse fundiéndose al cambiar de canción. */}
                     <div ref={host} className="contents" />
                 </div>
             )}
-        </section>
+            {show && prefs.floating && <p className="text-muted-foreground hidden text-xs lg:block">El video está flotando.</p>}
+        </aside>
     );
 }

@@ -105,7 +105,7 @@ export function TrackLane({
         <div
             ref={laneRef}
             onPointerDown={onPointerDown}
-            className="relative min-h-[76px] cursor-crosshair touch-pan-y overflow-hidden rounded-md bg-[var(--mx-lane)] select-none"
+            className="relative min-h-[60px] cursor-crosshair touch-pan-y overflow-hidden rounded-md bg-[var(--mx-lane)] select-none lg:min-h-[64px]"
             aria-label={`Pista ${label}: haz clic para saltar, arrastra para programar un silencio`}
         >
             <canvas ref={canvasRef} className={'absolute inset-0 size-full transition-opacity ' + (dimmed || loading !== null ? 'opacity-25' : '')} />

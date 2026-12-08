@@ -1,136 +1,179 @@
 import { Button } from '@/components/ui/button';
-import { Checkbox } from '@/components/ui/checkbox';
+import {
+    DropdownMenu,
+    DropdownMenuCheckboxItem,
+    DropdownMenuContent,
+    DropdownMenuLabel,
+    DropdownMenuRadioGroup,
+    DropdownMenuRadioItem,
+    DropdownMenuSeparator,
+    DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
+import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { Switch } from '@/components/ui/switch';
 import { formatDuration } from '@/lib/format';
 import { CROSSFADE_MAX, type ContinuousSettings, type PlaylistItem, type RepeatMode } from '@/lib/mixer/continuous';
 import { type Preload } from '@/lib/mixer/use-continuous';
 import { cn } from '@/lib/utils';
-import { ChevronDown, ListMusic, LoaderCircle, Repeat, Repeat1, Shuffle, Volume2 } from 'lucide-react';
-import { useState } from 'react';
+import { ListMusic, LoaderCircle, Repeat, Repeat1, Settings2, Shuffle, Volume2 } from 'lucide-react';
+import { useEffect, useRef } from 'react';
 
-interface Props {
+/** «1 de 11»: posición de la canción en el orden de reproducción. */
+export function positionLabel(order: number[], currentId: number): string {
+    const i = order.indexOf(currentId);
+    return `${i < 0 ? 1 : i + 1} de ${order.length}`;
+}
+
+const crossfadeText = (s: number) => (s === 0 ? 'corte directo' : `${String(s).replace('.', ',')} s`);
+
+interface ControlsProps {
     playlist: PlaylistItem[];
-    /** Orden de reproducción (el de la lista o el aleatorio). */
     order: number[];
     currentId: number;
     nextId: number | null;
-    preload: Preload | null;
     settings: ContinuousSettings;
     onChange: (patch: Partial<ContinuousSettings>) => void;
-    onPick: (id: number) => void;
-}
-
-const OPEN_KEY = 'acr.mixer.playlistOpen';
-
-const REPEAT: Record<RepeatMode, { next: RepeatMode; label: string }> = {
-    off: { next: 'all', label: 'Repetir: no' },
-    all: { next: 'one', label: 'Repetir: toda la lista' },
-    one: { next: 'off', label: 'Repetir: esta canción' },
-};
-
-function readOpen(): boolean {
-    try {
-        return window.localStorage.getItem(OPEN_KEY) !== '0';
-    } catch {
-        return true;
-    }
+    onOpenList: () => void;
 }
 
 /**
- * Lista de reproducción de la carpeta: reproducción continua, aleatorio,
- * repetir, duración del crossfade y la lista con la que suena y la siguiente.
+ * Reproducción continua en la barra de transporte, en una sola línea:
+ * «Ahora · Siguiente», el interruptor, «Lista (1 de 11)» y ⚙ con crossfade,
+ * aleatorio, repetir y mantener la mezcla.
  */
-export function PlaylistPanel({ playlist, order, currentId, nextId, preload, settings, onChange, onPick }: Props) {
-    const [open, setOpen] = useState(readOpen);
-    const toggleOpen = () =>
-        setOpen((o) => {
-            try {
-                window.localStorage.setItem(OPEN_KEY, o ? '0' : '1');
-            } catch {
-                /* solo esta visita */
-            }
-            return !o;
-        });
-
+export function ContinuousControls({ playlist, order, currentId, nextId, settings, onChange, onOpenList }: ControlsProps) {
     if (playlist.length < 2) return null; // sola en su carpeta: no hay a qué pasar
-
-    const byId = new Map(playlist.map((p) => [p.id, p]));
-    const position = order.indexOf(currentId) + 1;
-    const repeat = REPEAT[settings.repeat];
-    const RepeatIcon = settings.repeat === 'one' ? Repeat1 : Repeat;
+    const title = (id: number | null) => (id === null ? null : (playlist.find((p) => p.id === id)?.title ?? null));
+    const now = title(currentId);
+    const next = title(nextId);
 
     return (
-        <section aria-label="Lista de reproducción" className="bg-card rounded-xl border">
-            <div className="flex flex-wrap items-center gap-x-4 gap-y-2 p-3">
-                <button
-                    type="button"
-                    onClick={toggleOpen}
-                    aria-expanded={open}
-                    className="flex min-w-0 items-center gap-2 text-sm font-medium"
-                    title={open ? 'Ocultar la lista' : 'Mostrar la lista'}
-                >
-                    <ListMusic className="size-4 shrink-0" aria-hidden />
-                    <span>
-                        Lista de la carpeta · {position} de {order.length}
-                    </span>
-                    <ChevronDown className={cn('size-4 transition-transform', open && 'rotate-180')} aria-hidden />
-                </button>
+        <div className="flex min-w-0 flex-1 basis-[28rem] items-center gap-2">
+            <p className="text-muted-foreground min-w-0 flex-1 truncate text-sm" title={`Ahora: ${now ?? ''}${next ? ` · Siguiente: ${next}` : ''}`}>
+                <span className="text-foreground font-medium">Ahora:</span> {now}
+                {next && (
+                    <>
+                        {' · '}
+                        <span className="text-foreground font-medium">Siguiente:</span> {next}
+                    </>
+                )}
+            </p>
+            <label className="flex shrink-0 items-center gap-1.5 text-sm" title="Al terminar una canción, empieza sola la siguiente">
+                <Switch checked={settings.enabled} onCheckedChange={(v) => onChange({ enabled: v })} aria-label="Reproducción continua" />
+                <span className="hidden xl:inline">Continua</span>
+            </label>
+            <Button size="sm" variant="outline" className="shrink-0" onClick={onOpenList} title="Ver la lista de reproducción">
+                <ListMusic /> Lista ({positionLabel(order, currentId)})
+            </Button>
+            <ContinuousSettingsMenu settings={settings} onChange={onChange} />
+        </div>
+    );
+}
 
-                <label className="flex items-center gap-2 text-sm">
-                    <Switch checked={settings.enabled} onCheckedChange={(v) => onChange({ enabled: v })} aria-label="Reproducción continua" />
-                    Reproducción continua
-                </label>
+const REPEAT_LABEL: Record<RepeatMode, string> = { off: 'No repetir', all: 'Repetir la lista', one: 'Repetir esta canción' };
 
+function ContinuousSettingsMenu({ settings, onChange }: { settings: ContinuousSettings; onChange: (patch: Partial<ContinuousSettings>) => void }) {
+    const RepeatIcon = settings.repeat === 'one' ? Repeat1 : Repeat;
+    return (
+        <DropdownMenu modal={false}>
+            <DropdownMenuTrigger asChild>
                 <Button
-                    size="sm"
-                    variant={settings.shuffle ? 'secondary' : 'ghost'}
-                    aria-pressed={settings.shuffle}
-                    onClick={() => onChange({ shuffle: !settings.shuffle })}
-                    title="Orden aleatorio"
+                    size="icon"
+                    variant="ghost"
+                    className="shrink-0"
+                    aria-label="Ajustes de la reproducción continua"
+                    title="Crossfade, aleatorio, repetir"
                 >
-                    <Shuffle /> Aleatorio
+                    <Settings2 />
                 </Button>
-                <Button
-                    size="sm"
-                    variant={settings.repeat === 'off' ? 'ghost' : 'secondary'}
-                    onClick={() => onChange({ repeat: repeat.next })}
-                    title={`${repeat.label} (clic para cambiar)`}
-                    aria-label={repeat.label}
-                >
-                    <RepeatIcon /> {settings.repeat === 'off' ? 'Repetir' : settings.repeat === 'all' ? 'Repetir lista' : 'Repetir una'}
-                </Button>
-
-                <label
-                    className="flex items-center gap-2 text-sm"
-                    title="Unos segundos en que suenan las dos: la que termina baja y la siguiente sube"
-                >
-                    Crossfade
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-72">
+                <DropdownMenuLabel>Reproducción continua</DropdownMenuLabel>
+                {/* El deslizador no es un elemento del menú: sus teclas no deben moverse por el menú. */}
+                <div className="px-2 py-1.5" onKeyDown={(e) => e.stopPropagation()}>
+                    <label className="flex items-center justify-between text-sm" htmlFor="mx-crossfade">
+                        Crossfade <span className="text-muted-foreground tabular-nums">{crossfadeText(settings.crossfade)}</span>
+                    </label>
                     <input
+                        id="mx-crossfade"
                         type="range"
                         min={0}
                         max={CROSSFADE_MAX}
                         step={0.5}
                         value={settings.crossfade}
                         onChange={(e) => onChange({ crossfade: +e.target.value })}
-                        className="w-28 accent-[var(--mx-accent)]"
-                        aria-valuetext={settings.crossfade === 0 ? 'corte directo' : `${settings.crossfade} segundos`}
+                        className="w-full accent-[var(--mx-accent)]"
+                        aria-valuetext={crossfadeText(settings.crossfade)}
+                        title="Segundos en que suenan las dos: la que termina baja y la siguiente sube"
                     />
-                    <span className="w-24 tabular-nums">
-                        {settings.crossfade === 0 ? 'corte directo' : `${String(settings.crossfade).replace('.', ',')} s`}
-                    </span>
-                </label>
-
-                <label
-                    className="flex items-center gap-2 text-sm"
-                    title="Si lo marcas, la siguiente usa tu volumen, mute y solo actuales por tipo de pista (sin guardarlos en ella). Si no, cada canción suena con su propia mezcla."
+                </div>
+                <DropdownMenuSeparator />
+                <DropdownMenuCheckboxItem
+                    checked={settings.shuffle}
+                    onCheckedChange={(v) => onChange({ shuffle: v === true })}
+                    onSelect={(e) => e.preventDefault()}
                 >
-                    <Checkbox checked={settings.keepMix} onCheckedChange={(v) => onChange({ keepMix: v === true })} />
+                    <Shuffle /> Aleatorio
+                </DropdownMenuCheckboxItem>
+                <DropdownMenuCheckboxItem
+                    checked={settings.keepMix}
+                    onCheckedChange={(v) => onChange({ keepMix: v === true })}
+                    onSelect={(e) => e.preventDefault()}
+                    title="La siguiente usa tu volumen, mute y solo actuales por tipo de pista (sin guardarlos en ella)"
+                >
                     Mantener mi mezcla en la siguiente
-                </label>
-            </div>
+                </DropdownMenuCheckboxItem>
+                <DropdownMenuSeparator />
+                <DropdownMenuLabel className="flex items-center gap-2">
+                    <RepeatIcon className="size-4" /> Repetir
+                </DropdownMenuLabel>
+                <DropdownMenuRadioGroup value={settings.repeat} onValueChange={(v) => onChange({ repeat: v as RepeatMode })}>
+                    {(['off', 'all', 'one'] as RepeatMode[]).map((r) => (
+                        <DropdownMenuRadioItem key={r} value={r} onSelect={(e) => e.preventDefault()}>
+                            {REPEAT_LABEL[r]}
+                        </DropdownMenuRadioItem>
+                    ))}
+                </DropdownMenuRadioGroup>
+            </DropdownMenuContent>
+        </DropdownMenu>
+    );
+}
 
-            {open && (
-                <ol className="max-h-64 divide-y overflow-y-auto border-t" aria-label="Canciones en orden de reproducción">
+interface DrawerProps {
+    open: boolean;
+    onOpenChange: (open: boolean) => void;
+    playlist: PlaylistItem[];
+    order: number[];
+    currentId: number;
+    nextId: number | null;
+    preload: Preload | null;
+    onPick: (id: number) => void;
+}
+
+/**
+ * Lista de reproducción en un panel lateral. Se cierra con Esc o con clic fuera;
+ * al abrirse se desplaza hasta la canción que suena.
+ */
+export function PlaylistDrawer({ open, onOpenChange, playlist, order, currentId, nextId, preload, onPick }: DrawerProps) {
+    const currentRef = useRef<HTMLButtonElement | null>(null);
+
+    useEffect(() => {
+        if (!open) return;
+        // Espera a que el panel esté montado y visible.
+        const t = window.setTimeout(() => currentRef.current?.scrollIntoView({ block: 'center' }), 60);
+        return () => window.clearTimeout(t);
+    }, [open, currentId]);
+
+    const byId = new Map(playlist.map((p) => [p.id, p]));
+
+    return (
+        <Sheet open={open} onOpenChange={onOpenChange}>
+            <SheetContent side="right" className="w-full gap-2 sm:max-w-md">
+                <SheetHeader className="pb-0">
+                    <SheetTitle>Lista de la carpeta · {positionLabel(order, currentId)}</SheetTitle>
+                    <SheetDescription>Clic en una canción para ir a ella. Esc o clic fuera para cerrar.</SheetDescription>
+                </SheetHeader>
+                <ol className="min-h-0 flex-1 divide-y overflow-y-auto border-t" aria-label="Canciones en orden de reproducción">
                     {order.map((id, i) => {
                         const item = byId.get(id);
                         if (!item) return null;
@@ -141,10 +184,15 @@ export function PlaylistPanel({ playlist, order, currentId, nextId, preload, set
                             <li key={id}>
                                 <button
                                     type="button"
-                                    onClick={() => !current && onPick(id)}
+                                    ref={current ? currentRef : undefined}
+                                    onClick={() => {
+                                        if (current) return;
+                                        onOpenChange(false);
+                                        onPick(id);
+                                    }}
                                     aria-current={current ? 'true' : undefined}
                                     className={cn(
-                                        'hover:bg-muted/60 flex w-full items-center gap-3 px-3 py-1.5 text-left text-sm',
+                                        'hover:bg-muted/60 flex w-full items-center gap-3 px-4 py-2 text-left text-sm',
                                         current && 'bg-muted font-semibold',
                                     )}
                                     title={current ? 'Suena ahora' : 'Ir a esta canción'}
@@ -169,7 +217,7 @@ export function PlaylistPanel({ playlist, order, currentId, nextId, preload, set
                         );
                     })}
                 </ol>
-            )}
-        </section>
+            </SheetContent>
+        </Sheet>
     );
 }

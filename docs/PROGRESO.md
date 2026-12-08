@@ -555,6 +555,7 @@ Y un cuarto fallo, encontrado al probar: **el bucle de `iniciar.bat` nunca reini
 ## Video de YouTube sincronizado ✅
 
 - Descarga del video sin audio (720p, `YOUTUBE_VIDEO` / `YOUTUBE_VIDEO_QUALITY`), visor sincronizado en el mezclador con ocultar y pantalla completa, reintento, comando `youtube:videos [--simular]` y recuperación (decisiones V1–V6). Funciona con la reproducción continua (cada página lleva su video).
+- Mezclador en una sola pantalla (1920×1080): video pequeño/mediano a la derecha de las pistas (arriba y ≤25 % de alto en pantallas angostas), flotante arrastrable a una esquina; la lista pasa a un panel lateral «Lista (n de N)» y los ajustes de la reproducción continua a una línea en la barra de transporte con menú ⚙; filas de pistas más compactas.
 - **Espacio estimado** (`--simular`, tamaños reales de YouTube): **290,4 MB para las 25 canciones** (105,4 min). Algunas no tienen 720p en H.264 y bajan a 480p o menos.
 - **Tests:** 6 PHP (`YoutubeVideoTest`) y 6 JS (`video-sync.test.ts`). 184 PHP y 47 JS en total.
 - No probado aún en un navegador ni con una descarga real de video.

@@ -141,14 +141,15 @@ tools\separador\.venv\Scripts\python.exe tools\separador\volumen.py vocals.wav -
 6. **⏮ / ⏭** junto a Reproducir: Anterior vuelve al principio (pulsándolo en los primeros 3 s va a la canción anterior); Siguiente salta con un crossfade corto (máx. 2 s). También puedes hacer clic en cualquier canción de la lista.
 7. Durante el crossfade el limitador de salida actúa sobre la **suma** de las dos canciones, para que no sature.
 8. Los ajustes (continua, aleatorio, repetir, crossfade, mantener mezcla) se recuerdan en este navegador.
+   - **Dónde están:** en la barra de Reproducir, en una línea: «Ahora: … · Siguiente: …», el interruptor de continua, **Lista (1 de 11)** y ⚙ (crossfade, aleatorio, mantener mi mezcla y repetir). **Lista** abre un panel lateral que baja hasta la canción que suena; se cierra con Esc o clic fuera.
 9. **Desde la lista de canciones:** clic derecho en una carpeta → **Reproducir todo** (en orden) o **Reproducir en aleatorio**. Abre el mezclador con la primera (o una al azar), activa la reproducción continua y empieza a sonar. Solo entran las canciones de esa carpeta (no las de sus subcarpetas) que ya tienen audio.
 10. **Crossfade de video:** si las dos canciones tienen video, durante el crossfade el de la que termina se desvanece encima del de la siguiente. Con crossfade 0, el corte es directo.
 
 ### Video de YouTube en el mezclador
 
 1. Al importar de YouTube, después del audio se descarga también el **video sin sonido** (hasta 720p, `YOUTUBE_VIDEO_QUALITY`) en la carpeta de la canción. Con `YOUTUBE_VIDEO=off` no se descarga. Si falla, la canción no cambia.
-2. En el mezclador aparece arriba de las pistas, **sincronizado con el audio**: reproducir, pausar y saltar lo mueven. Los silencios programados solo bajan pistas, así que el video sigue. Si se desfasa más de ~50 ms, se corrige solo (acelerando o frenando un poco; si es más de medio segundo, salta).
-3. **Ocultar video** / **Pantalla completa** (Esc para salir; la barra espaciadora sigue pausando).
+2. En el mezclador aparece a la derecha de las pistas (arriba en pantallas angostas, con un 25 % de la altura como máximo), **sincronizado con el audio**: reproducir, pausar y saltar lo mueven. Los silencios programados solo bajan pistas, así que el video sigue. Si se desfasa más de ~50 ms, se corrige solo (acelerando o frenando un poco; si es más de medio segundo, salta).
+3. **Tamaño:** el botón alterna **Pequeño** (unos 380 px) → **Mediano** (unos 640 px) → **pantalla completa** (Esc para salir; vuelve a pequeño). **Flotante** lo saca encima de todo; arrástralo y se queda en la esquina más cercana; **Acoplar** lo devuelve junto a las pistas. El ojo lo oculta. Todo se recuerda en este navegador.
 4. Si aún no tiene video: «Descargar video»; si falló: «Reintentar». Las canciones subidas como archivo se ven como siempre.
 5. Con la **reproducción continua**, cada canción muestra su video al pasar a ella.
 6. Para las canciones ya importadas: `php artisan youtube:videos --simular` dice cuánto ocuparían (pregunta a YouTube, sin descargar) y `php artisan youtube:videos` los pone en la cola de descargas (con `YOUTUBE_DELAY` entre uno y otro; los baja la ventana de descargas de `iniciar.bat`).

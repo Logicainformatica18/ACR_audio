@@ -6,7 +6,7 @@ import { ChordSheet } from '@/components/mixer/chord-sheet';
 import { ExportDialog, type ExportProgress, type ExportRequest } from '@/components/mixer/export-dialog';
 import { GuitarSplit, type GuitarInfo } from '@/components/mixer/guitar-split';
 import { MixesPanel, type MixExportFile, type MixSettings, type SavedMix } from '@/components/mixer/mixes-panel';
-import { PlaylistPanel } from '@/components/mixer/playlist-panel';
+import { ContinuousControls, PlaylistDrawer } from '@/components/mixer/playlist-panel';
 import { TrackLane } from '@/components/mixer/track-lane';
 import { VideoPanel, type SongVideo } from '@/components/mixer/video-panel';
 import { Button } from '@/components/ui/button';
@@ -574,6 +574,7 @@ export default function Mixer({
         onLeave: (fade) => handOffVideo((videoSync.current?.video as HTMLVideoElement | undefined) ?? null, fade),
     });
     const { cancelTransition } = continuous;
+    const [listOpen, setListOpen] = useState(false);
     const endedRef = useRef(continuous.handleEnded);
     endedRef.current = continuous.handleEnded;
 
@@ -811,7 +812,7 @@ export default function Mixer({
             <div className="mixer flex flex-1 flex-col">
                 {/* Barra de transporte fija arriba */}
                 <div className="bg-background/95 supports-[backdrop-filter]:bg-background/80 sticky top-0 z-10 border-b backdrop-blur">
-                    <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-4 gap-y-2 px-4 py-2.5">
+                    <div className="mx-auto flex max-w-[1800px] flex-wrap items-center gap-x-3 gap-y-2 px-4 py-2">
                         <Button
                             variant="outline"
                             size="icon"
@@ -862,8 +863,17 @@ export default function Mixer({
                                 </span>
                             </div>
                         )}
-                        <label className="text-muted-foreground ml-auto flex items-center gap-2 text-sm">
-                            Volumen general
+                        <ContinuousControls
+                            playlist={playlist}
+                            order={continuous.order}
+                            currentId={song.id}
+                            nextId={continuous.settings.enabled ? continuous.nextAuto : continuous.nextId}
+                            settings={continuous.settings}
+                            onChange={continuous.update}
+                            onOpenList={() => setListOpen(true)}
+                        />
+                        <label className="text-muted-foreground ml-auto flex items-center gap-2 text-sm" title="Volumen general">
+                            Volumen
                             <input
                                 type="range"
                                 min={0}
@@ -871,7 +881,8 @@ export default function Mixer({
                                 step={0.01}
                                 value={master}
                                 onChange={(e) => setMaster(+e.target.value)}
-                                className="w-36 accent-[var(--mx-accent)]"
+                                className="w-28 accent-[var(--mx-accent)]"
+                                aria-label="Volumen general"
                             />
                         </label>
                         <SaveIndicator status={saveStatus} onRetry={retrySave} />
@@ -890,40 +901,45 @@ export default function Mixer({
                     </div>
                 </div>
 
-                <div className="mx-auto w-full max-w-6xl flex-1 space-y-6 px-4 py-4">
-                    <div className="flex flex-wrap items-start justify-between gap-2">
-                        <div className="min-w-0">
-                            <h1 className="truncate text-2xl font-semibold" title={song.title}>
-                                {song.title}
-                            </h1>
-                            <p className="text-muted-foreground text-sm">
-                                Clic en una pista para saltar a ese momento. Arrastra sobre una pista para programar un silencio. <strong>M</strong>{' '}
-                                silencia la pista y <strong>S</strong> deja sonar solo esa.
-                            </p>
+                <div className="mx-auto w-full max-w-[1800px] flex-1 space-y-3 px-4 py-3">
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                        <h1 className="min-w-0 truncate text-xl font-semibold" title={song.title}>
+                            {song.title}
+                        </h1>
+                        <p className="text-muted-foreground hidden min-w-0 flex-1 truncate text-xs xl:block">
+                            Clic en una pista para saltar a ese momento. Arrastra sobre una pista para programar un silencio. <strong>M</strong>{' '}
+                            silencia la pista y <strong>S</strong> deja sonar solo esa.
+                        </p>
+                        <div className="ml-auto flex items-center gap-1">
+                            {hasStems && originalTrack && (
+                                <Button variant="ghost" size="sm" onClick={() => void toggleOriginal()} aria-pressed={showOriginal}>
+                                    {showOriginal ? <EyeOff /> : <Eye />} {showOriginal ? 'Ocultar original' : 'Comparar con el original'}
+                                </Button>
+                            )}
+                            <Button variant="ghost" size="sm" asChild>
+                                <Link href={route('songs.index')}>
+                                    <ArrowLeft /> Canciones
+                                </Link>
+                            </Button>
                         </div>
-                        <Button variant="ghost" size="sm" asChild>
-                            <Link href={route('songs.index')}>
-                                <ArrowLeft /> Canciones
-                            </Link>
-                        </Button>
                     </div>
 
-                    <VideoPanel songId={song.id} video={video} onElement={onVideoElement} />
-
-                    <PlaylistPanel
+                    <PlaylistDrawer
+                        open={listOpen}
+                        onOpenChange={setListOpen}
                         playlist={playlist}
                         order={continuous.order}
                         currentId={song.id}
                         nextId={continuous.settings.enabled ? continuous.nextAuto : continuous.nextId}
                         preload={continuous.preload}
-                        settings={continuous.settings}
-                        onChange={continuous.update}
                         onPick={(id) => void continuous.goTo(id)}
                     />
 
-                    <p className="text-muted-foreground min-h-5 text-sm" role="status" aria-live="polite">
-                        {message}
-                    </p>
+                    {message && (
+                        <p className="text-muted-foreground text-sm" role="status" aria-live="polite">
+                            {message}
+                        </p>
+                    )}
 
                     <SeparationNotice live={separation} busy={separating} onSeparate={requestSeparation} />
 
@@ -951,187 +967,184 @@ export default function Mixer({
                         </div>
                     )}
 
-                    {/* Mezclador */}
-                    <div className="grid gap-1.5" aria-busy={!ready}>
-                        {/* Regla de tiempo */}
-                        <div className="grid grid-cols-1 gap-2.5 md:grid-cols-[230px_1fr]">
-                            <div className="hidden md:block" />
-                            <Ruler duration={duration} onSeek={seek} headRef={(el) => setHead('ruler', el)} />
-                        </div>
+                    {/* Pistas (espacio principal) y, a su derecha, el video; en pantallas angostas el video va arriba. */}
+                    <div className="flex flex-col gap-3 lg:flex-row lg:items-start">
+                        <VideoPanel songId={song.id} video={video} onElement={onVideoElement} />
+                        {/* Mezclador */}
+                        <div className="grid min-w-0 flex-1 gap-1.5" aria-busy={!ready}>
+                            {/* Regla de tiempo */}
+                            <div className="grid grid-cols-1 gap-2.5 md:grid-cols-[230px_1fr]">
+                                <div className="hidden md:block" />
+                                <Ruler duration={duration} onSeek={seek} headRef={(el) => setHead('ruler', el)} />
+                            </div>
 
-                        {/* Acordes, alineados con la línea de tiempo */}
-                        <div className="grid grid-cols-1 gap-1 md:grid-cols-[230px_1fr] md:gap-2.5">
-                            <ChordInfo
-                                analysis={analysis}
-                                hasChords={chords.length > 0}
-                                canImprove={song.status === 'ready' && analysis.status === 'ready' && analysis.source === 'original'}
-                                waitingWorker={analysis.status === 'pending' && pendingSince !== null && clock - pendingSince > 8000}
-                                onReanalyze={() => setConfirmReanalyze(true)}
-                                onDetect={() => void detectChords()}
-                                onImprove={() => void detectChords('Mejorando los acordes con las pistas separadas. Tus correcciones se conservan.')}
-                                onCancel={async () => setMessage((await cancelChords()) ?? 'Se canceló la detección de acordes.')}
-                            />
-                            <div className="grid min-w-0 gap-1">
-                                <ChordLane
-                                    onDetect={() => void detectChords()}
-                                    chords={chords}
+                            {/* Acordes, alineados con la línea de tiempo */}
+                            <div className="grid grid-cols-1 gap-1 md:grid-cols-[230px_1fr] md:gap-2.5">
+                                <ChordInfo
                                     analysis={analysis}
-                                    duration={duration}
-                                    frontier={frontier}
-                                    onSeek={seek}
-                                    onEdit={setEditingChord}
-                                    headRef={(el) => setHead('chords', el)}
-                                    blockRef={(id, el) => {
-                                        if (el) chordUI.current.blocks.set(id, el);
-                                        else chordUI.current.blocks.delete(id);
-                                    }}
+                                    hasChords={chords.length > 0}
+                                    canImprove={song.status === 'ready' && analysis.status === 'ready' && analysis.source === 'original'}
+                                    waitingWorker={analysis.status === 'pending' && pendingSince !== null && clock - pendingSince > 8000}
+                                    onReanalyze={() => setConfirmReanalyze(true)}
+                                    onDetect={() => void detectChords()}
+                                    onImprove={() =>
+                                        void detectChords('Mejorando los acordes con las pistas separadas. Tus correcciones se conservan.')
+                                    }
+                                    onCancel={async () => setMessage((await cancelChords()) ?? 'Se canceló la detección de acordes.')}
                                 />
-                                {(chords.length > 0 || analyzing) && (
-                                    <ChordZoom
+                                <div className="grid min-w-0 gap-1">
+                                    <ChordLane
+                                        onDetect={() => void detectChords()}
                                         chords={chords}
+                                        analysis={analysis}
                                         duration={duration}
                                         frontier={frontier}
                                         onSeek={seek}
                                         onEdit={setEditingChord}
-                                        controlRef={setZoomControl}
+                                        headRef={(el) => setHead('chords', el)}
                                         blockRef={(id, el) => {
-                                            if (el) chordUI.current.zoom.set(id, el);
-                                            else chordUI.current.zoom.delete(id);
+                                            if (el) chordUI.current.blocks.set(id, el);
+                                            else chordUI.current.blocks.delete(id);
                                         }}
                                     />
-                                )}
-                            </div>
-                        </div>
-
-                        {hasStems && originalTrack && (
-                            <div className="flex justify-end">
-                                <Button variant="ghost" size="sm" onClick={() => void toggleOriginal()} aria-pressed={showOriginal}>
-                                    {showOriginal ? <EyeOff /> : <Eye />}{' '}
-                                    {showOriginal ? 'Ocultar la pista original' : 'Mostrar la pista original para comparar'}
-                                </Button>
-                            </div>
-                        )}
-
-                        {shownMix.map((t, i) => {
-                            const m = meta.get(t.id)!;
-                            const audible = isAudible(t, anySolo);
-                            return (
-                                <div
-                                    key={t.id}
-                                    ref={(el) => {
-                                        if (el) rows.current.set(t.id, el);
-                                        else rows.current.delete(t.id);
-                                    }}
-                                    className="group grid grid-cols-1 gap-1 md:grid-cols-[230px_1fr] md:gap-2.5"
-                                    data-silenced="false"
-                                >
-                                    <div
-                                        className="bg-card grid min-w-0 grid-cols-[1fr_auto] items-center gap-x-2 gap-y-1 rounded-md border border-l-[5px] px-2.5 py-2"
-                                        style={{ borderLeftColor: m.color }}
-                                    >
-                                        <span
-                                            className={cn(
-                                                'min-w-0 truncate text-xl leading-tight font-semibold',
-                                                !audible && 'text-muted-foreground',
-                                            )}
-                                            tabIndex={0}
-                                            onKeyDown={(e) => {
-                                                if (e.key === 'F2' && editingTrack !== t.id) {
-                                                    e.preventDefault();
-                                                    setEditingTrack(t.id);
-                                                }
-                                            }}
-                                            aria-label={`Nombre de la pista ${labels[t.id] ?? m.label}: doble clic o F2 para renombrar`}
-                                        >
-                                            <InlineEdit
-                                                value={labels[t.id] ?? m.label}
-                                                editing={editingTrack === t.id}
-                                                onEditingChange={(e) => setEditingTrack(e ? t.id : null)}
-                                                onSave={(label) => void renameTrack(t.id, label)}
-                                                allowEmpty
-                                                maxLength={100}
-                                                ariaLabel={`Nombre de la pista (vacío = ${m.default_label})`}
-                                                className="truncate"
-                                                inputClassName="w-full text-lg font-semibold"
-                                            />
-                                            <span className="text-muted-foreground ml-1.5 hidden align-middle text-xs font-normal group-data-[silenced=true]:inline">
-                                                en silencio
-                                            </span>
-                                        </span>
-                                        <div className="flex gap-1">
-                                            <button
-                                                type="button"
-                                                aria-pressed={t.muted}
-                                                onClick={() => updateTrack(t.id, { muted: !t.muted })}
-                                                className="h-[30px] w-8 rounded-[5px] border text-sm font-semibold aria-pressed:border-[var(--mx-accent)] aria-pressed:bg-[var(--mx-accent)] aria-pressed:text-[var(--mx-accent-ink)]"
-                                                aria-label={`Silenciar ${m.label}`}
-                                                title={`Silenciar ${m.label}${i < 9 ? ` (tecla ${i + 1})` : ''}`}
-                                            >
-                                                M
-                                            </button>
-                                            <button
-                                                type="button"
-                                                aria-pressed={t.solo}
-                                                onClick={() => updateTrack(t.id, { solo: !t.solo })}
-                                                className="h-[30px] w-8 rounded-[5px] border text-sm font-semibold aria-pressed:text-[#14171C]"
-                                                style={t.solo ? { background: m.color, borderColor: m.color } : undefined}
-                                                aria-label={`Solo ${m.label}`}
-                                                title={`Escuchar solo ${m.label}`}
-                                            >
-                                                S
-                                            </button>
-                                            <a
-                                                href={`${m.url}?download=1`}
-                                                className="grid h-[30px] w-8 place-items-center rounded-[5px] border"
-                                                aria-label={`Descargar pista ${m.label}`}
-                                                title={`Descargar ${m.label} (FLAC)`}
-                                            >
-                                                <Download className="size-4" />
-                                            </a>
-                                        </div>
-                                        <label className="col-span-2 flex items-center gap-2">
-                                            <span className="sr-only">Volumen de {m.label}</span>
-                                            <input
-                                                type="range"
-                                                min={0}
-                                                max={SLIDER_MAX}
-                                                step={0.01}
-                                                value={volumeToSlider(t.volume)}
-                                                onChange={(e) => updateTrack(t.id, { volume: +sliderToVolume(+e.target.value).toFixed(3) })}
-                                                onDoubleClick={() => updateTrack(t.id, { volume: 1 })}
-                                                aria-valuetext={volumeLabel(t.volume)}
-                                                title="Hasta 100 %: volumen normal. Más a la derecha: refuerzo hasta +12 dB (con limitador). Doble clic: 100 %."
-                                                className="w-full accent-[var(--mx-accent)]"
-                                            />
-                                            <span
-                                                className={`w-12 text-right text-xs whitespace-nowrap tabular-nums ${t.volume > 1.0005 ? 'font-medium text-amber-700 dark:text-amber-400' : 'text-muted-foreground'}`}
-                                            >
-                                                {volumeLabel(t.volume)}
-                                            </span>
-                                        </label>
-                                    </div>
-                                    {ready || envelopes[t.id] ? (
-                                        <TrackLane
-                                            loading={ready && loadedIds.has(t.id) ? null : (loadProgress[t.id] ?? 0)}
-                                            label={m.label}
-                                            color={m.color}
+                                    {(chords.length > 0 || analyzing) && (
+                                        <ChordZoom
+                                            chords={chords}
                                             duration={duration}
-                                            envelope={envelopes[t.id] ?? null}
-                                            silences={silences.filter((s) => s.trackId === t.id)}
-                                            dimmed={!audible}
+                                            frontier={frontier}
                                             onSeek={seek}
-                                            onAddSilence={(a, b) => addSilence(t.id, a, b)}
-                                            onRemoveSilence={removeSilence}
-                                            headRef={(el) => setHead(`t${t.id}`, el)}
+                                            onEdit={setEditingChord}
+                                            controlRef={setZoomControl}
+                                            blockRef={(id, el) => {
+                                                if (el) chordUI.current.zoom.set(id, el);
+                                                else chordUI.current.zoom.delete(id);
+                                            }}
                                         />
-                                    ) : (
-                                        <div className="text-muted-foreground grid min-h-[76px] place-items-center rounded-md bg-[var(--mx-lane)] text-sm">
-                                            {loadProgress[t.id] != null ? `${loadProgress[t.id]}%` : 'En espera…'}
-                                        </div>
                                     )}
                                 </div>
-                            );
-                        })}
+                            </div>
+
+                            {shownMix.map((t, i) => {
+                                const m = meta.get(t.id)!;
+                                const audible = isAudible(t, anySolo);
+                                return (
+                                    <div
+                                        key={t.id}
+                                        ref={(el) => {
+                                            if (el) rows.current.set(t.id, el);
+                                            else rows.current.delete(t.id);
+                                        }}
+                                        className="group grid grid-cols-1 gap-1 md:grid-cols-[230px_1fr] md:gap-2.5"
+                                        data-silenced="false"
+                                    >
+                                        <div
+                                            className="bg-card grid min-w-0 grid-cols-[1fr_auto] items-center gap-x-2 gap-y-0.5 rounded-md border border-l-[5px] px-2.5 py-1"
+                                            style={{ borderLeftColor: m.color }}
+                                        >
+                                            <span
+                                                className={cn(
+                                                    'min-w-0 truncate text-base leading-tight font-semibold',
+                                                    !audible && 'text-muted-foreground',
+                                                )}
+                                                tabIndex={0}
+                                                onKeyDown={(e) => {
+                                                    if (e.key === 'F2' && editingTrack !== t.id) {
+                                                        e.preventDefault();
+                                                        setEditingTrack(t.id);
+                                                    }
+                                                }}
+                                                aria-label={`Nombre de la pista ${labels[t.id] ?? m.label}: doble clic o F2 para renombrar`}
+                                            >
+                                                <InlineEdit
+                                                    value={labels[t.id] ?? m.label}
+                                                    editing={editingTrack === t.id}
+                                                    onEditingChange={(e) => setEditingTrack(e ? t.id : null)}
+                                                    onSave={(label) => void renameTrack(t.id, label)}
+                                                    allowEmpty
+                                                    maxLength={100}
+                                                    ariaLabel={`Nombre de la pista (vacío = ${m.default_label})`}
+                                                    className="truncate"
+                                                    inputClassName="w-full text-base font-semibold"
+                                                />
+                                                <span className="text-muted-foreground ml-1.5 hidden align-middle text-xs font-normal group-data-[silenced=true]:inline">
+                                                    en silencio
+                                                </span>
+                                            </span>
+                                            <div className="flex gap-1">
+                                                <button
+                                                    type="button"
+                                                    aria-pressed={t.muted}
+                                                    onClick={() => updateTrack(t.id, { muted: !t.muted })}
+                                                    className="h-7 w-8 rounded-[5px] border text-sm font-semibold aria-pressed:border-[var(--mx-accent)] aria-pressed:bg-[var(--mx-accent)] aria-pressed:text-[var(--mx-accent-ink)]"
+                                                    aria-label={`Silenciar ${m.label}`}
+                                                    title={`Silenciar ${m.label}${i < 9 ? ` (tecla ${i + 1})` : ''}`}
+                                                >
+                                                    M
+                                                </button>
+                                                <button
+                                                    type="button"
+                                                    aria-pressed={t.solo}
+                                                    onClick={() => updateTrack(t.id, { solo: !t.solo })}
+                                                    className="h-7 w-8 rounded-[5px] border text-sm font-semibold aria-pressed:text-[#14171C]"
+                                                    style={t.solo ? { background: m.color, borderColor: m.color } : undefined}
+                                                    aria-label={`Solo ${m.label}`}
+                                                    title={`Escuchar solo ${m.label}`}
+                                                >
+                                                    S
+                                                </button>
+                                                <a
+                                                    href={`${m.url}?download=1`}
+                                                    className="grid h-7 w-8 place-items-center rounded-[5px] border"
+                                                    aria-label={`Descargar pista ${m.label}`}
+                                                    title={`Descargar ${m.label} (FLAC)`}
+                                                >
+                                                    <Download className="size-4" />
+                                                </a>
+                                            </div>
+                                            <label className="col-span-2 flex items-center gap-2">
+                                                <span className="sr-only">Volumen de {m.label}</span>
+                                                <input
+                                                    type="range"
+                                                    min={0}
+                                                    max={SLIDER_MAX}
+                                                    step={0.01}
+                                                    value={volumeToSlider(t.volume)}
+                                                    onChange={(e) => updateTrack(t.id, { volume: +sliderToVolume(+e.target.value).toFixed(3) })}
+                                                    onDoubleClick={() => updateTrack(t.id, { volume: 1 })}
+                                                    aria-valuetext={volumeLabel(t.volume)}
+                                                    title="Hasta 100 %: volumen normal. Más a la derecha: refuerzo hasta +12 dB (con limitador). Doble clic: 100 %."
+                                                    className="w-full accent-[var(--mx-accent)]"
+                                                />
+                                                <span
+                                                    className={`w-12 text-right text-xs whitespace-nowrap tabular-nums ${t.volume > 1.0005 ? 'font-medium text-amber-700 dark:text-amber-400' : 'text-muted-foreground'}`}
+                                                >
+                                                    {volumeLabel(t.volume)}
+                                                </span>
+                                            </label>
+                                        </div>
+                                        {ready || envelopes[t.id] ? (
+                                            <TrackLane
+                                                loading={ready && loadedIds.has(t.id) ? null : (loadProgress[t.id] ?? 0)}
+                                                label={m.label}
+                                                color={m.color}
+                                                duration={duration}
+                                                envelope={envelopes[t.id] ?? null}
+                                                silences={silences.filter((s) => s.trackId === t.id)}
+                                                dimmed={!audible}
+                                                onSeek={seek}
+                                                onAddSilence={(a, b) => addSilence(t.id, a, b)}
+                                                onRemoveSilence={removeSilence}
+                                                headRef={(el) => setHead(`t${t.id}`, el)}
+                                            />
+                                        ) : (
+                                            <div className="text-muted-foreground grid min-h-[60px] place-items-center rounded-md bg-[var(--mx-lane)] text-sm lg:min-h-[64px]">
+                                                {loadProgress[t.id] != null ? `${loadProgress[t.id]}%` : 'En espera…'}
+                                            </div>
+                                        )}
+                                    </div>
+                                );
+                            })}
+                        </div>
                     </div>
 
                     {(chords.length > 0 || analyzing) && (
