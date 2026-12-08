@@ -126,7 +126,8 @@ class GuitarSplitTest extends TestCase
         $this->assertStringContainsString('--guitarra htdemucs --pista-guitarra g.flac', $fast);
         $this->assertStringContainsString('--modo modelo', $fast);
         $this->assertStringContainsString('--solapes 2', $fast);
-        $this->assertStringContainsString('--formato FLAC', $fast);
+        // Siempre WAV de 24 bits en la carpeta de trabajo; el FLAC de 16 bits lo hace StemEncoder.
+        $this->assertStringContainsString('--formato WAV --pcm24', $fast);
 
         $pan = str_replace(["'", '"'], '', $splitter->process('in.mp3', 'out', 'paneo', null, 60)->getCommandLine());
         $this->assertStringContainsString('--guitarra becruily', $pan, 'sin pista de guitarra, se sacan con becruily');

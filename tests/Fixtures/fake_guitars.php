@@ -45,6 +45,12 @@ if (str_contains((string) @file_get_contents($argv[1]), 'MUCHA_SALIDA')) {
 
 echo "Dispositivo: cuda (GPU falsa) con fp16 · torch 2.11.0+cu128\nProgreso:  40%|\n";
 foreach (['guitar_lead', 'guitar_rhythm'] as $stem) {
-    file_put_contents($out.DIRECTORY_SEPARATOR.$stem.'.'.$format, $stem);
+    if ($format === 'wav') {
+        // Como el real con --formato WAV --pcm24: WAV de 24 bits de verdad.
+        require_once __DIR__.DIRECTORY_SEPARATOR.'wav24.php';
+        acr_write_wav24($out.DIRECTORY_SEPARATOR.$stem.'.wav');
+    } else {
+        file_put_contents($out.DIRECTORY_SEPARATOR.$stem.'.'.$format, $stem);
+    }
 }
 echo "Progreso: 100%|\nListo\n";

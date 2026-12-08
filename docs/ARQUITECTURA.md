@@ -102,6 +102,16 @@ GET /songs, /songs/status, /songs/{id}/chords       ─┴─► QueueWatchdog::
     lo mismo con guitar_pid y la carpeta guitarras/ (la guitarra entera se queda)
 ```
 
+### Formato de las pistas (`StemEncoder`)
+
+```
+audio-separator --output_format WAV ─► work/vocals.wav …  ┐
+guitarras.py --formato WAV --pcm24  ─► guitarras/*.wav    ┴─► StemEncoder::toFlac16 (FFmpeg, -sample_fmt s16, sin dither)
+                                                              comprueba FLAC + 16 bits + misma duración ─► stems/{pista}.flac
+```
+
+Si una pista no se puede codificar, se guarda la de trabajo y el log lo avisa. Los originales no pasan por aquí. `php artisan audio:flac16 [--simular]` convierte las pistas antiguas y salta las canciones en proceso.
+
 ### Recuperación al arrancar (`QueueRecovery`, `php artisan audio:recuperar`)
 
 `iniciar.bat` la ejecuta antes de cada `queue:work`, y tiene un candado para que las tres ventanas no la hagan a la vez. Reanuda **una vez** (lo recuerda 6 h en la caché `recovery:{paso}:{id}`):
@@ -389,7 +399,7 @@ Servidor (MixExportController@store, policy de la canción)
 | `SEPARATOR_MODELS_DIR` | Carpeta de modelos, `--model_file_dir` (vacía = `tools/separador/modelos`) |
 | `SEPARATOR_AUTO_DOWNLOAD` | Descargar un modelo que falta al usarlo (vacía = solo si la carpeta de modelos está dentro del proyecto) |
 | `SEPARATOR_MODEL` | Modelo por defecto (`htdemucs_6s.yaml`) |
-| `SEPARATOR_OUTPUT_FORMAT` | Formato de las pistas (`FLAC`) |
+| `SEPARATOR_OUTPUT_FORMAT` | Formato final de las pistas: `FLAC` = FLAC de 16 bits (`StemEncoder`); `WAV` = el WAV de trabajo tal cual |
 | `SEPARATOR_TIMEOUT` | Segundos máximos por canción (3600) |
 | `SEPARATOR_STALL_TIMEOUT` | Segundos sin salida nueva para dar la separación por colgada (180) |
 | `GPU_RETRY_WAIT` | Sin memoria (GPU o RAM): segundos de espera antes del único reintento de la separación o de la guitarra (5; `App\Services\GpuMemory`) |

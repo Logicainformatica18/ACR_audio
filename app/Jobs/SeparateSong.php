@@ -9,6 +9,7 @@ use App\Services\GpuMemory;
 use App\Services\GuitarSplitter;
 use App\Services\QueueWatchdog;
 use App\Services\Separator;
+use App\Services\StemEncoder;
 use App\Services\Waveform;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
@@ -190,6 +191,9 @@ class SeparateSong implements ShouldQueue
         $order = array_keys(config('audio.stems'));
         uksort($found, fn ($a, $b) => array_search($a, $order) <=> array_search($b, $order));
 
+        // Pistas finales en FLAC de 16 bits (el trabajo se hizo en WAV).
+        $found = self::encodeStems($song, $work, $found, $log);
+
         DB::transaction(function () use ($song, $disk, $found, $order) {
             // Se reemplazan las pistas separadas; la pista "Original" se conserva.
             $song->tracks()->where('stem', '!=', Track::ORIGINAL)->delete();
@@ -356,6 +360,38 @@ class SeparateSong implements ShouldQueue
 
         // Si los acordes esperaban por esta separación, se analizan con el original.
         $song->releaseWaitingChords();
+    }
+
+    /**
+     * Codifica cada pista de la carpeta de trabajo a FLAC de 16 bits
+     * (StemEncoder). Si una no se puede, se guarda tal cual y se avisa en el log.
+     * También la usa SplitGuitars.
+     *
+     * @param  array<string, string>  $files  pista => ruta en el disco "audio"
+     * @return array<string, string> las rutas finales
+     */
+    public static function encodeStems(Song $song, string $work, array $files, string &$log): array
+    {
+        if (! StemEncoder::enabled()) {
+            return $files;
+        }
+        $disk = Storage::disk('audio');
+        foreach ($files as $stem => $file) {
+            Song::whereKey($song->id)->update(['heartbeat_at' => now()]);
+            $target = $work.'/'.$stem.'.flac';
+            $problem = StemEncoder::toFlac16($disk->path($file), $disk->path($target));
+            if ($problem !== null) {
+                $log .= "\nAviso: la pista «{$stem}» se guarda sin convertir a FLAC de 16 bits: {$problem}\n";
+
+                continue;
+            }
+            if ($file !== $target) {
+                $disk->delete($file);
+            }
+            $files[$stem] = $target;
+        }
+
+        return $files;
     }
 
     /** Log limpio, encabezado por «Dispositivo: cuda · torch …» (lo que dijo audio-separator). */

@@ -507,6 +507,26 @@ Y un cuarto fallo, encontrado al probar: **el bucle de `iniciar.bat` nunca reini
 - `failed_jobs` vacía (`php artisan queue:forget e041728f-…`).
 - **165 tests PHP** (3 nuevos en `DeviceInfoTest`, con la salida real de audio-separator).
 
+## Fase A — Pistas en FLAC de 16 bits ✅
+
+- El trabajo interno va en WAV y las pistas finales se guardan en **FLAC de 16 bits sin dither**. Los originales siguen igual (decisiones A1–A6).
+- **Conversión de las existentes** (`php artisan audio:flac16`):
+  - 153 pistas, de las que 48 ya eran de 16 bits.
+  - **105 convertidas: 1.673,5 → 1.478,4 MB, se recuperaron 195,2 MB**, en 214 s.
+  - La carpeta de audios pasa de 3.490 a 3.294 MB.
+  - Se ahorra poco porque las pistas de htdemucs ya eran de 16 bits efectivos (A5). Donde más se gana es en solista y rítmica: 37,5 → 16,9 MB.
+- **Verificado:**
+  - las 7 pistas de «Pink Floyd – Time» se decodifican sin errores;
+  - audio-separator real en modo WAV (20 s de la #46, CUDA): las 6 pistas, codificadas a FLAC de 16 bits (por ejemplo, 5.168 KB → 401 KB la voz).
+- **170 tests PHP** (5 nuevos en `StemFlacTest`, con FFmpeg real):
+  - codificar a 16 bits;
+  - el silencio sigue siendo silencio exacto (sin dither);
+  - un error no toca el archivo anterior;
+  - separación y guitarra en WAV → FLAC de 16 bits;
+  - `SEPARATOR_OUTPUT_FORMAT=WAV`;
+  - la orden, que salta las canciones en proceso y no toca los originales.
+- **Disco:** D: es un **disco duro** USB externo (TOSHIBA EXTERNAL_USB): 8,2 ms por lectura aleatoria de 4 KB, frente a 0,06 ms de C:, que es un SSD NVMe (Kingston).
+
 ## Problemas conocidos / pendientes
 
 - **Volumen:**

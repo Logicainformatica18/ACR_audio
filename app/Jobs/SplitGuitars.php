@@ -224,6 +224,10 @@ class SplitGuitars implements ShouldQueue
             return;
         }
 
+        // Pistas finales en FLAC de 16 bits (guitarras.py escribió WAV de 24 bits).
+        Cache::put(self::beatKey($song->id), now()->timestamp, now()->addHours(2));
+        $files = SeparateSong::encodeStems($song, $work, $files, $log);
+
         $created = DB::transaction(function () use ($song, $disk, $files, $guitar) {
             $order = array_keys(config('audio.stems'));
             $created = [];

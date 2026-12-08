@@ -118,7 +118,8 @@ class Separator
             '-m', $model,
             '--model_file_dir', $this->modelsDir(),
             '--output_dir', $outputDir,
-            '--output_format', strtoupper(config('audio.separator.output_format', 'FLAC')),
+            // Siempre WAV en la carpeta de trabajo: el formato final lo pone StemEncoder.
+            '--output_format', 'WAV',
             '--custom_output_names', $customNames,
         ], $outputDir, [
             // Salida de Python sin búfer y en UTF-8, para leer el log en vivo.

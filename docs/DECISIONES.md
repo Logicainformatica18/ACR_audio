@@ -352,3 +352,15 @@ Diagnóstico: con «The crush of love» (#46), la separación terminó en 25 s (
 | H9 | Se limita también lo que el proceso escribe **justo al terminar** (máximo 400 KB en el log) | Lo encontró el test de «mucha salida»: 24 MB escritos al final llegaban enteros a `songs.log` |
 | H10 | Las **tuberías no se bloquean**: en Windows, Symfony Process escribe la salida en archivos temporales, no en tuberías, y el bucle lee las dos salidas cada 0,25 s. El *timeout* del worker (`--timeout`) no actúa en Windows (no hay pcntl); los límites los controla el propio bucle | Comprobado en `WindowsPipes` y con tests de 24 MB de salida |
 | H11 | Cada trabajo empieza su parte de «Ver log» con **«Dispositivo: cuda (GPU) · torch X»** (`DeviceInfo`). En la separación sale de lo que escribe audio-separator («PyTorch Version», «setting Torch device to CUDA»); en la guitarra, de la línea de `guitarras.py`; en los acordes, de un evento nuevo `{"tipo":"dispositivo"}` de `acordes.py`, que además corrige `chords_model` con el dispositivo real. La guitarra y los acordes leen el log **actual** antes de añadir su parte | Pedido: «la GPU parece trabajar poco». Confirmado: la #46 se separó desde la cola con `CUDA` y torch `2.11.0+cu128` en 25 s, la guitarra en `cuda` (RTX 5060 Ti, fp16) y los acordes en `cuda`. La guitarra y los acordes se ejecutan a la vez: con el log leído al empezar, uno borraba la parte del otro |
+
+## Fase A: pistas en FLAC de 16 bits (07/12/2026)
+
+| # | Decisión | Por qué |
+|---|---|---|
+| A1 | El procesamiento interno escribe **WAV** (audio-separator `--output_format WAV`; `guitarras.py --formato WAV --pcm24`). Al guardar, cada pista se codifica a **FLAC de 16 bits** con FFmpeg (`StemEncoder`) | Pedido. El WAV de 24 bits de `guitarras.py` ya baja el volumen si pasaría de 0 dBFS, así que nunca hay recortes |
+| A2 | **Sin dither** | Decisión del usuario. Con dither, las pistas casi en silencio ocupaban hasta un 20 % más. El error de truncar queda en −96 dBFS (−84 dBFS con +12 dB de refuerzo) |
+| A3 | Antes de reemplazar, se comprueba que el resultado sea FLAC, de 16 bits y con la misma duración (±0,05 s). Se escribe en un temporal; si falla, la pista se queda como estaba y el log lo avisa | Nunca perder una pista por una conversión rota |
+| A4 | **Los originales no se convierten** (24 bits): son la fuente de futuras separaciones. Las canciones nuevas guardan el original como hasta ahora | Decisión del usuario |
+| A5 | Las pistas de htdemucs **ya eran de 16 bits efectivos**: audio-separator (con pydub) convierte a `int16` antes de escribir, y el FLAC de 24 bits solo rellenaba con ceros (astats: «Bit depth 15/16/16/16»). Para ellas el cambio no pierde nada. Las de `guitarras.py` sí eran de 24 bits reales | Comprobado en `common_separator.py` (0.48.0) y midiendo los archivos |
+| A6 | `php artisan audio:flac16 [--simular]` convierte las pistas antiguas (`.wav` → `.flac`, actualiza `file_name` y `size`), salta las canciones en proceso y las ya convertidas, y no toca los originales | Se puede repetir sin riesgo |
+

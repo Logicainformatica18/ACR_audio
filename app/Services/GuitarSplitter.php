@@ -95,7 +95,9 @@ class GuitarSplitter
             $this->python(), $this->script(), $norm($inputFile),
             '--salida', $norm($outputDir),
             '--modelos', $this->modelsDir(),
-            '--formato', strtoupper(config('audio.separator.output_format', 'FLAC')) === 'WAV' ? 'WAV' : 'FLAC',
+            // Siempre WAV de 24 bits en la carpeta de trabajo (sin recortes: guitarras.py
+            // baja el volumen si haría falta); el formato final lo pone StemEncoder.
+            '--formato', 'WAV', '--pcm24',
             '--solapes', (string) max(1, (int) config('audio.guitars.overlap', 4)),
         ];
         // becruily: guitarras desde la mezcla. htdemucs y paneo: la pista que ya hay

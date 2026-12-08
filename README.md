@@ -200,7 +200,7 @@ El archivo `.env` (en la carpeta del proyecto) guarda tu configuración. Ábrelo
 | `SEPARATOR_MODELS_DIR` | Carpeta de los modelos | Vacía = `tools\separador\modelos` |
 | `SEPARATOR_AUTO_DOWNLOAD` | Descargar un modelo la primera vez que se usa. `true` o `false` | Vacía = sí, si la carpeta de modelos está dentro del proyecto. **Nunca escribe en una carpeta externa** |
 | `SEPARATOR_MODEL` | Modelo por defecto (cada usuario puede elegir otro en Preferencias) | `htdemucs_6s.yaml` (6 pistas) |
-| `SEPARATOR_OUTPUT_FORMAT` | Formato de las pistas separadas | `FLAC` |
+| `SEPARATOR_OUTPUT_FORMAT` | Formato final de las pistas separadas: `FLAC` (16 bits; el trabajo interno va en WAV) o `WAV`. Los originales no se convierten | `FLAC` |
 | `SEPARATOR_TIMEOUT` / `SEPARATOR_STALL_TIMEOUT` | Segundos máximos por canción / sin ninguna salida nueva para darla por colgada | `3600` / `180` |
 | `GPU_RETRY_WAIT` | Si la separación o la guitarra se quedan sin memoria, segundos de espera antes del único reintento | `5` |
 
