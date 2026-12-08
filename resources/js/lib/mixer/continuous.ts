@@ -137,6 +137,20 @@ export function neighbor(order: number[], currentId: number, dir: 1 | -1, repeat
     return null;
 }
 
+/**
+ * «Reproducir todo» de una carpeta: activa la reproducción continua (en orden o
+ * aleatoria) y elige la primera canción, que empezará sola al abrir el mezclador.
+ * Devuelve su id (null si la carpeta no tiene canciones con audio).
+ */
+export function startPlayback(ids: number[], shuffle: boolean, random: () => number = Math.random): number | null {
+    if (!ids.length) return null;
+    const first = shuffle ? ids[Math.floor(random() * ids.length)] : ids[0];
+    saveSettings({ ...readSettings(), enabled: true, shuffle });
+    resetShuffle();
+    requestAutoplay(first);
+    return first;
+}
+
 // ------------------------------------------------------------------ mezcla
 
 export interface DeckTrack {

@@ -1,4 +1,5 @@
 import { Button } from '@/components/ui/button';
+import { adoptGhost, isGhost } from '@/lib/mixer/video-handoff';
 import { cn } from '@/lib/utils';
 import { router } from '@inertiajs/react';
 import axios, { AxiosError } from 'axios';
@@ -40,6 +41,7 @@ export function VideoPanel({ songId, video, onElement }: Props) {
     const [show, setShow] = useState(readShow);
     const [busy, setBusy] = useState(false);
     const box = useRef<HTMLDivElement>(null);
+    const host = useRef<HTMLDivElement>(null);
     const status = video?.status ?? null;
 
     const toggle = () =>
@@ -68,6 +70,35 @@ export function VideoPanel({ songId, video, onElement }: Props) {
         }, 4000);
         return () => window.clearInterval(timer);
     }, [status, songId]);
+
+    // El <video> (sin sonido). Si la canción anterior dejó el suyo fundiéndose, se pone encima.
+    const url = video?.url ?? null;
+    useEffect(() => {
+        const parent = host.current;
+        if (!show || !url || !parent) return;
+        const el = document.createElement('video');
+        el.src = url;
+        el.muted = true;
+        el.playsInline = true;
+        el.preload = 'auto';
+        el.disablePictureInPicture = true;
+        el.className = 'mx-auto block aspect-video max-h-[45vh] w-full object-contain [:fullscreen_&]:h-full [:fullscreen_&]:max-h-none';
+        el.setAttribute('aria-label', 'Video sincronizado con la canción (sin sonido)');
+        const onMeta = () => onElement(el);
+        el.addEventListener('loadedmetadata', onMeta);
+        parent.appendChild(el);
+        onElement(el);
+        if (box.current) adoptGhost(box.current);
+        return () => {
+            el.removeEventListener('loadedmetadata', onMeta);
+            onElement(null);
+            if (isGhost(el)) return; // se está fundiendo con la siguiente canción: ya no es de esta página
+            el.pause();
+            el.removeAttribute('src');
+            el.load();
+            el.remove();
+        };
+    }, [show, url, onElement]);
 
     if (!video) return null; // subida desde el PC: como siempre
     if (!video.url && !video.enabled) return null;
@@ -136,21 +167,12 @@ export function VideoPanel({ songId, video, onElement }: Props) {
                 <div
                     ref={box}
                     className={cn(
-                        'overflow-hidden rounded-xl bg-black',
+                        'relative overflow-hidden rounded-xl bg-black',
                         '[&:fullscreen]:flex [&:fullscreen]:items-center [&:fullscreen]:rounded-none',
                     )}
                 >
-                    <video
-                        ref={onElement}
-                        src={video.url}
-                        muted
-                        playsInline
-                        preload="auto"
-                        disablePictureInPicture
-                        className="mx-auto aspect-video max-h-[45vh] w-full object-contain [:fullscreen_&]:h-full [:fullscreen_&]:max-h-none"
-                        aria-label="Video sincronizado con la canción (sin sonido)"
-                        onLoadedMetadata={(e) => onElement(e.currentTarget)}
-                    />
+                    {/* El <video> se crea a mano (ver el efecto): así puede quedarse fundiéndose al cambiar de canción. */}
+                    <div ref={host} className="contents" />
                 </div>
             )}
         </section>

@@ -141,6 +141,8 @@ tools\separador\.venv\Scripts\python.exe tools\separador\volumen.py vocals.wav -
 6. **⏮ / ⏭** junto a Reproducir: Anterior vuelve al principio (pulsándolo en los primeros 3 s va a la canción anterior); Siguiente salta con un crossfade corto (máx. 2 s). También puedes hacer clic en cualquier canción de la lista.
 7. Durante el crossfade el limitador de salida actúa sobre la **suma** de las dos canciones, para que no sature.
 8. Los ajustes (continua, aleatorio, repetir, crossfade, mantener mezcla) se recuerdan en este navegador.
+9. **Desde la lista de canciones:** clic derecho en una carpeta → **Reproducir todo** (en orden) o **Reproducir en aleatorio**. Abre el mezclador con la primera (o una al azar), activa la reproducción continua y empieza a sonar. Solo entran las canciones de esa carpeta (no las de sus subcarpetas) que ya tienen audio.
+10. **Crossfade de video:** si las dos canciones tienen video, durante el crossfade el de la que termina se desvanece encima del de la siguiente. Con crossfade 0, el corte es directo.
 
 ### Video de YouTube en el mezclador
 

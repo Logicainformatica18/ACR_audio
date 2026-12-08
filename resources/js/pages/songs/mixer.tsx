@@ -40,6 +40,7 @@ import { SLIDER_MAX, sliderToVolume, volumeLabel, volumeToSlider } from '@/lib/m
 import { clamp, fmt, fmtR, parseTime } from '@/lib/mixer/time';
 import { useAutosave, type SaveStatus } from '@/lib/mixer/use-autosave';
 import { useContinuous } from '@/lib/mixer/use-continuous';
+import { handOffVideo } from '@/lib/mixer/video-handoff';
 import { VideoSync } from '@/lib/mixer/video-sync';
 import { cn } from '@/lib/utils';
 import { type BreadcrumbItem, type Song } from '@/types';
@@ -556,9 +557,22 @@ export default function Mixer({
         }
     };
 
+    // Video de YouTube sincronizado (lo usan la reproducción continua y el reloj de la interfaz).
+    const videoSync = useRef<VideoSync | null>(null);
+
     // ----- Reproducción continua (siguiente canción, crossfade, lista) -----
     const stems = useMemo(() => new Map(tracks.map((t) => [t.id, t.stem])), [tracks]);
-    const continuous = useContinuous({ songId: song.id, playlist, engineRef, ready, playing, masterVolume: master, stems });
+    const continuous = useContinuous({
+        songId: song.id,
+        playlist,
+        engineRef,
+        ready,
+        playing,
+        masterVolume: master,
+        stems,
+        // Crossfade de video: el de esta canción se queda fundiéndose sobre el de la siguiente.
+        onLeave: (fade) => handOffVideo((videoSync.current?.video as HTMLVideoElement | undefined) ?? null, fade),
+    });
     const { cancelTransition } = continuous;
     const endedRef = useRef(continuous.handleEnded);
     endedRef.current = continuous.handleEnded;
@@ -657,7 +671,6 @@ export default function Mixer({
     }, [song.id]);
 
     // ----- Video de YouTube: sigue al reloj del audio -----
-    const videoSync = useRef<VideoSync | null>(null);
     const onVideoElement = useCallback((el: HTMLVideoElement | null) => {
         const engine = engineRef.current;
         if (!el) {

@@ -15,6 +15,7 @@ import { Switch } from '@/components/ui/switch';
 import { useSongStatus } from '@/hooks/use-song-status';
 import AppLayout from '@/layouts/app-layout';
 import { canNest, childrenOf, pathLabel, pathOf, subtreeIds, type Folder, type FolderColor, type FolderView } from '@/lib/folders';
+import { startPlayback } from '@/lib/mixer/continuous';
 import { cn } from '@/lib/utils';
 import { type BreadcrumbItem, type LiveSong, type Song, type UploadLimits, type UploadPrefs, type YoutubeImportBatch } from '@/types';
 import {
@@ -155,6 +156,20 @@ export default function SongsIndex({ songs, folders: initialFolders, youtubeImpo
     const [bulkBusy, setBulkBusy] = useState(false);
 
     const reloadSongs = useCallback(() => router.reload({ only: ['songs', 'folders', 'youtubeImports'] }), []);
+
+    /** Clic derecho en una carpeta → Reproducir todo / en aleatorio (solo las canciones de esa carpeta que ya tienen audio). */
+    const playFolder = useCallback(
+        (folder: Folder, shuffle: boolean) => {
+            const ids = items.filter((s) => s.folder_id === folder.id && (!s.download_status || s.download_status === 'ready')).map((s) => s.id);
+            const first = startPlayback(ids, shuffle);
+            if (first === null) {
+                toast.error(`«${folder.name}» no tiene canciones con audio para reproducir.`);
+                return;
+            }
+            router.visit(route('songs.show', first));
+        },
+        [items],
+    );
 
     // ----- Deshacer
     const undoStack = useRef<UndoEntry[]>([]);
@@ -635,6 +650,7 @@ export default function SongsIndex({ songs, folders: initialFolders, youtubeImpo
             setEditingId={setEditingFolder}
             dragging={drag?.kind ?? null}
             onSelect={setView}
+            onPlay={playFolder}
             onRename={(id, name) => {
                 // Poner nombre a una carpeta recién creada no es "renombrar": sin aviso de deshacer.
                 const isNew = folders.find((f) => f.id === id)?.name === 'Nueva carpeta';

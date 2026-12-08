@@ -12,7 +12,7 @@ import {
 import { childrenOf, colorDot, depthOf, FOLDER_COLORS, MAX_DEPTH, type Folder, type FolderColor, type FolderView } from '@/lib/folders';
 import { cn } from '@/lib/utils';
 import { useDraggable, useDroppable } from '@dnd-kit/core';
-import { ChevronRight, FolderIcon, FolderInput, FolderPlus, Inbox, Library, Palette, Pencil, StickyNote, Trash2 } from 'lucide-react';
+import { ChevronRight, FolderIcon, FolderInput, FolderPlus, Inbox, Library, Palette, Pencil, Play, Shuffle, StickyNote, Trash2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 
 export interface FolderTreeActions {
@@ -23,6 +23,8 @@ export interface FolderTreeActions {
     onCreate: (parentId: number | null) => void;
     onDelete: (folder: Folder) => void;
     onMove: (folder: Folder) => void;
+    /** «Reproducir todo» (en orden o aleatorio): abre el mezclador con la reproducción continua. */
+    onPlay?: (folder: Folder, shuffle: boolean) => void;
 }
 
 interface Props extends FolderTreeActions {
@@ -198,6 +200,7 @@ function FolderItem(props: LevelProps & { folder: Folder }) {
         onCreate,
         onDelete,
         onMove,
+        onPlay,
     } = props;
     const [editingNote, setEditingNote] = useState(false);
     const hasKids = folders.some((x) => x.parent_id === f.id);
@@ -275,6 +278,17 @@ function FolderItem(props: LevelProps & { folder: Folder }) {
                     </div>
                 </ContextMenuTrigger>
                 <ContextMenuContent>
+                    {onPlay && (
+                        <>
+                            <ContextMenuItem onSelect={() => onPlay(f, false)}>
+                                <Play /> Reproducir todo
+                            </ContextMenuItem>
+                            <ContextMenuItem onSelect={() => onPlay(f, true)}>
+                                <Shuffle /> Reproducir en aleatorio
+                            </ContextMenuItem>
+                            <ContextMenuSeparator />
+                        </>
+                    )}
                     <ContextMenuItem onSelect={() => setEditingId(f.id)}>
                         <Pencil /> Renombrar <span className="text-muted-foreground ml-auto text-xs">F2</span>
                     </ContextMenuItem>

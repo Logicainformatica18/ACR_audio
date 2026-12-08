@@ -33,6 +33,8 @@ interface Args {
     masterVolume: number;
     /** Tipo de cada pista de esta canción (id → stem), para heredar la mezcla. */
     stems: Map<number, string>;
+    /** Justo antes de abrir la siguiente: `fade` = segundos de crossfade que quedan (para fundir el video). */
+    onLeave?: (fade: number) => void;
 }
 
 export interface Preload {
@@ -47,7 +49,9 @@ const TICK_MS = 250;
  * programa el crossfade en el reloj del AudioContext (sin huecos) y abre la
  * página de la siguiente, que adopta el deck ya sonando.
  */
-export function useContinuous({ songId, playlist, engineRef, ready, playing, masterVolume, stems }: Args) {
+export function useContinuous({ songId, playlist, engineRef, ready, playing, masterVolume, stems, onLeave }: Args) {
+    const onLeaveRef = useRef(onLeave);
+    onLeaveRef.current = onLeave;
     const [settings, setSettingsState] = useState<ContinuousSettings>(readSettings);
     const settingsRef = useRef(settings);
     settingsRef.current = settings;
@@ -140,6 +144,7 @@ export function useContinuous({ songId, playlist, engineRef, ready, playing, mas
             navTimer.current = window.setTimeout(
                 () => {
                     pending.current = null;
+                    onLeaveRef.current?.(xf);
                     visit(deck.songId);
                 },
                 Math.max(0, (tStart - ctx.currentTime) * 1000),
