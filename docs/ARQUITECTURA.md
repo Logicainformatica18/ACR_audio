@@ -17,8 +17,10 @@ app/
   Jobs/
     SeparateSong.php                  cola "separation": separa, calcula ondas y encola los acordes
     AnalyzeChords.php                 cola "acordes": ejecuta el motor y guarda cada acorde al llegar
+    SplitGuitars.php                  cola "separation": divide la pista guitar en guitar_rhythm + guitar_lead
   Services/
     Separator.php                     envoltorio de audio-separator (rutas, modelos disponibles y descarga)
+    GuitarSplitter.php                envoltorio de tools/separador/guitarras.py (solista / rítmica)
     ChordEngine.php                   envoltorio de tools/acordes/acordes.py
     Waveform.php                      forma de onda precalculada con ffmpeg
   Console/Commands/
@@ -40,7 +42,8 @@ tools/acordes/                        motor de acordes en Python (con su propio 
   btc/modelo.py                       BTC adaptado (solo inferencia), licencia MIT en btc/LICENSE
   descargar_modelos.py                descarga y verifica los pesos (SHA-256) a modelos/
   instalar.bat, requirements.txt      instalación del entorno
-tools/separador/                      motor de separación: requirements.txt / requirements-cpu.txt
+tools/separador/                      motor de separación: requirements.txt / requirements-cpu.txt / constraints.txt
+  guitarras.py                        guitarra solista / rítmica (becruily + listra92, o paneo; ver DECISIONES G1-G8)
                                       (.venv y modelos/ fuera de git; los crea instalar.bat)
 tools/youtube/                        motor de YouTube (yt-dlp + Deno, con su propio .venv)
 database/seeders/DemoUserSeeder.php   usuario demo (solo APP_ENV=local)
@@ -55,7 +58,7 @@ docs/                                 esta documentación (USO.md = guía de uso
 |---|---|---|
 | `users` | Usuarios (`name`, `email`, `password`, `remember_token`) | — |
 | `user_preferences` | Preferencias: `master_volume` (volumen general del mezclador), `separation_model` (null = el del `.env`), `songs_sort` (orden de la lista: `recent`, `title`, `status`) y `keyboard_shortcuts` | 1 a 1 con `users` (`user_id` único, borrado en cascada) |
-| `songs` (canciones) | `title`, `original_name` (solo informativo), `original_ext`, `original_size`, `duration`, `status`, `model`, `log`, `error`, `queued_at`/`started_at`/`finished_at`. **Análisis de acordes:** `chords_status` (null = nunca analizada, `pending`, `processing`, `ready`, `failed`), `chords_progress` (0–100), `chords_model`, `chords_key` (tonalidad, "B menor"), `chords_error`, `chords_started_at`/`chords_finished_at` | N a 1 con `users` (cascada) |
+| `songs` (canciones) | `title`, `original_name` (solo informativo), `original_ext`, `original_size`, `duration`, `status`, `model`, `log`, `error`, `queued_at`/`started_at`/`finished_at`. **Guitarra solista / rítmica:** `guitar_split` (opción: `becruily`, `htdemucs`, `paneo` o null), `guitar_status` (null, `pending`, `processing`, `ready`, `failed`, `canceled`), `guitar_error`, `guitar_pid`. **Análisis de acordes:** `chords_status` (null = nunca analizada, `pending`, `processing`, `ready`, `failed`), `chords_progress` (0–100), `chords_model`, `chords_key` (tonalidad, "B menor"), `chords_error`, `chords_started_at`/`chords_finished_at` | N a 1 con `users` (cascada) |
 | `tracks` (pistas) | `stem` (vocals, drums… y **`original`**, que apunta al archivo subido), `label` (nombre puesto por el usuario; null = el de su tipo), `file_name` (generado por el servidor), `size`, `position` (la original va en 100) y `peaks` (forma de onda: 4000 bytes 0–255 en base64) | N a 1 con `songs` (cascada). Único por (`song_id`, `stem`) |
 | `folders` (carpetas) | `name`, `color` (red, orange, amber, green, teal, blue, violet o pink), `note`, `position` (orden entre hermanas), `parent_id` (hasta 3 niveles) y `deleted_at` (papelera para deshacer) | N a 1 con `users` (cascada). `songs.folder_id` apunta aquí (null = «Sin carpeta») |
 | `chords` (acordes) | `start_seconds`, `end_seconds`, `chord` (notación de guitarrista: `Bm`, `F#m7`, `N` = sin acorde), `confidence` (0–1, null si es manual) y `edited` (corregido a mano) | N a 1 con `songs` (cascada). Índice (`song_id`, `start_seconds`) |
@@ -103,6 +106,7 @@ Dentro del job, un bucle cada 0,25 s lee la salida, escribe el latido, mira si l
   ```
   {base}/{user_id}/{song_id}/original.{mp3|wav|flac|m4a|ogg}
   {base}/{user_id}/{song_id}/stems/{vocals|drums|bass|guitar|piano|other}.flac
+  (con la guitarra dividida: guitar_rhythm.flac y guitar_lead.flac en lugar de guitar.flac)
   ```
 - **Las rutas se construyen solo con ids numéricos y nombres fijos del servidor.** El nombre que escribe el usuario (`title`) y el nombre original del archivo (`original_name`) se guardan en la base de datos y nunca forman parte de una ruta.
 - La carpeta está en `.gitignore`, igual que cualquier `*.mp3`, `*.wav`, `*.flac`, `*.m4a` y `*.ogg`.
@@ -317,6 +321,8 @@ Servidor (MixExportController@store, policy de la canción)
 | POST | `/songs/{id}/separate` | Separa una canción subida con «Solo subir» (o reintenta una separación fallida o cancelada) |
 | POST | `/songs/chords/analyze-missing` | Encola los acordes de todas las canciones del usuario que no los tienen |
 | POST | `/songs/{id}/chords/cancel` | Cancela el análisis de acordes (detiene el motor real) |
+| GET · POST | `/songs/{id}/guitars` | Estado de la división de la guitarra · encolarla (`mode` = `becruily`, `htdemucs` o `paneo`; vacío = preferencia). 422 si la canción no está separada, ya no tiene pista de guitarra o ya se está dividiendo |
+| POST | `/songs/{id}/guitars/cancel` | Cancela la división de la guitarra (detiene el proceso real; la guitarra entera se queda) |
 | PATCH | `/settings/preferences/upload` | Interruptor general de acordes (`chords_auto`) y modo de subida recordado (`upload_mode`, null = preguntar) |
 | GET | `/songs/status` | Estado en vivo de las canciones del usuario |
 | GET | `/songs/{id}/log` | Log de audio-separator (solo el dueño) |
@@ -340,8 +346,8 @@ Servidor (MixExportController@store, policy de la canción)
 
 ## Tests
 
-- `php artisan test`: 129 tests. Usan SQLite en memoria, un disco `audio` falso (`Storage::fake` en `tests/TestCase.php`), cola `sync` con `SEPARATOR_BIN` en una ruta inexistente y `SEPARATOR_AUTO_DOWNLOAD=false`, `CHORDS_PYTHON` apuntando a una ruta inexistente y `withoutVite()`.
-- El job de acordes se prueba con un **motor falso en PHP** (`tests/Fixtures/fake_chords_*.php`) que imprime los mismos eventos JSON.
+- `php artisan test`: 137 tests. Usan SQLite en memoria, un disco `audio` falso (`Storage::fake` en `tests/TestCase.php`), cola `sync` con `SEPARATOR_BIN` en una ruta inexistente y `SEPARATOR_AUTO_DOWNLOAD=false`, `CHORDS_PYTHON` apuntando a una ruta inexistente y `withoutVite()`.
+- El job de acordes se prueba con un **motor falso en PHP** (`tests/Fixtures/fake_chords_*.php`) que imprime los mismos eventos JSON. La guitarra solista / rítmica, con `tests/Fixtures/fake_guitars.php` (escribe las dos pistas o falla si la entrada contiene «FALLA»).
 - `npm run test:js`: 14 tests de vitest (`resources/js/lib/mixer/export.test.ts`) sobre qué entra en la mezcla exportada, volúmenes, silencios, nombres, anti-saturación y el WAV.
 - **Nunca** tocan la base `audio`, los archivos reales, el audio-separator ni el motor de acordes real.
 
@@ -365,6 +371,10 @@ Servidor (MixExportController@store, policy de la canción)
 | `SEPARATOR_OUTPUT_FORMAT` | Formato de las pistas (`FLAC`) |
 | `SEPARATOR_TIMEOUT` | Segundos máximos por canción (3600) |
 | `SEPARATOR_STALL_TIMEOUT` | Segundos sin salida nueva para dar la separación por colgada (180) |
+| `GUITARS_PYTHON` | Python de `guitarras.py` (vacía = el `python.exe` junto a `SEPARATOR_BIN`) |
+| `GUITARS_MODELS_DIR` / `GUITARS_AUTO_DOWNLOAD` | Modelos de becruily y listra92 (vacía = `tools/separador/modelos`) y si se descargan solos (vacía = solo dentro del proyecto) |
+| `GUITARS_OVERLAP` | Solapes por trozo: 4 (calidad) o 2 (la mitad de tiempo) |
+| `GUITARS_TIMEOUT` / `GUITARS_STALL_TIMEOUT` | Segundos máximos / sin salida nueva (1800 / 300) |
 | `CHORDS_STALL_TIMEOUT` | Lo mismo para el análisis de acordes (120) |
 | `CHORDS_PYTHON` | Python del motor de acordes. Vacío = `tools/acordes/.venv/Scripts/python.exe` |
 | `CHORDS_SCRIPT` | Script del motor. Vacío = `tools/acordes/acordes.py` |

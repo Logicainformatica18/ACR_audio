@@ -4,6 +4,7 @@ Aplicación web que se instala **en tu propio PC con Windows** para practicar m�
 
 - **Sube canciones** (MP3, WAV, FLAC, M4A u OGG) o **tráelas desde YouTube** pegando un enlace de un video o de una lista.
 - **Separa las pistas con IA**: voz, batería, bajo, guitarra, piano y otros (modelo `htdemucs_6s`).
+- **Divide la guitarra en solista y rítmica** (modelos Mel-Band Roformer de becruily y listra92), por ejemplo para tocar el solo encima de la canción.
 - **Detecta los acordes** y la tonalidad, y los muestra sincronizados mientras suena la canción. Puedes corregirlos a mano.
 - **Mezclador**: silenciar (M), dejar sola (S) o bajar cada pista, y programar silencios por tiempo. Todo se guarda solo.
 - **Exporta la mezcla** que estás oyendo a MP3, FLAC o WAV, por ejemplo «Mi canción - sin batería.mp3».
@@ -160,6 +161,7 @@ Si no tienes el comando `py`, usa la ruta de tu Python 3.12, por ejemplo `C:\Use
 | Motor | Carpeta | Tamaño |
 |---|---|---|
 | Separación | `tools\separador\modelos\` (`htdemucs_6s.yaml` y su archivo `.th`). Si eliges otro modelo en Preferencias, se descarga ahí la primera vez que lo uses. | unos 60 MB por modelo |
+| Guitarra solista / rítmica | `tools\separador\modelos\` (`becruily_guitar.ckpt`, `model_mel_band_roformer_ep_72_sdr_3.2232.ckpt` y sus `.yaml`). Se descargan solos de Hugging Face la primera vez que divides una guitarra, y se comprueba su SHA-256. | 45 MB + 337 MB |
 | Acordes | `tools\acordes\modelos\` (`btc_model_large_voca.pt` y `btc_model.pt`) | 12 MB cada uno |
 | YouTube | No usa modelos | — |
 
@@ -207,6 +209,16 @@ SEPARATOR_BIN='D:\separador\.venv\Scripts\audio-separator.exe'
 SEPARATOR_MODELS_DIR='D:\separador\modelos'
 ```
 En ese caso, `instalar.bat` no instala `tools\separador`.
+
+### Guitarra solista / rítmica
+
+| Variable | Qué es | Por defecto |
+|---|---|---|
+| `GUITARS_PYTHON` | Python con el que se ejecuta `tools\separador\guitarras.py` | Vacía = el `python.exe` junto a `SEPARATOR_BIN` (el mismo entorno del separador) |
+| `GUITARS_MODELS_DIR` | Carpeta de los modelos de becruily y listra92 | Vacía = `tools\separador\modelos` |
+| `GUITARS_AUTO_DOWNLOAD` | Descargarlos la primera vez. `true` o `false` | Vacía = sí, si la carpeta está dentro del proyecto |
+| `GUITARS_OVERLAP` | Ventanas solapadas por trozo: `4` = mejor calidad; `2` = la mitad de tiempo | `4` |
+| `GUITARS_TIMEOUT` / `GUITARS_STALL_TIMEOUT` | Segundos máximos / sin salida nueva para darlo por colgado | `1800` / `300` |
 
 ### Motor de acordes y de YouTube
 

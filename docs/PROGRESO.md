@@ -381,7 +381,56 @@ Y un cuarto fallo, encontrado al probar: **el bucle de `iniciar.bat` nunca reini
 - **Nota:** como Herd Desktop no estaba abierto durante la prueba, el clon se sirvió con el servidor de PHP (`php -S`, el mismo PHP de Herd) en vez de `herd link`. El README sigue usando Herd.
 - **129 tests PHP** en total (6 nuevos: `SeparatorSetupTest` y `DemoUserSeederTest`).
 
+## Fase 12 — Guitarra solista y rítmica ✅
+
+- **`tools/separador/guitarras.py`** (línea de comandos):
+  - Paso 1: las guitarras con el modelo de becruily, o reutilizando la pista de htdemucs_6s.
+  - Paso 2: solista y rítmica con el modelo de listra92, o por paneo (mid/side).
+  - Usa la GPU con fp16, por trozos con solapamiento. Sale WAV float32, 24 bits o FLAC.
+  - Decisiones G1–G6.
+- **Web:**
+  - Preferencia *Separar guitarra solista y rítmica*.
+  - Botón **Dividir guitarra** en el mezclador para canciones ya separadas, con estado en vivo y Cancelar.
+  - Trabajo `SplitGuitars` que reemplaza solo la pista de guitarra (G7).
+  - Pistas «Rítmica» y «Solista» y la mezcla rápida *Sin guitarra solista* (G8).
+- **Compatibilidad verificada:** los `.yaml` de becruily y listra92 tienen los mismos `dim`, `depth`, bandas y STFT que acepta el `MelBandRoformer` de audio-separator 0.48.0. Pero esa versión ignoraba `mlp_expansion_factor`, y 300 de los 636 pesos no encajaban. Se avisó antes de corregirlo. Con la corrección cargan los 636 en modo estricto. Ambos checkpoints coinciden con el SHA-256 de Hugging Face.
+- **Prueba con «Hotel California»** (6:31, rítmicas y un solo final muy claro), en la RTX 5060 Ti (CUDA, fp16):
+
+  | Versión | Paso 1 | Paso 2 | Total | VRAM |
+  |---|---|---|---|---|
+  | becruily (por defecto) | 42,7 s | 46,3 s | **91 s** | 0,9 GB |
+  | htdemucs (reutiliza su guitarra) | — | 48,1 s | **55 s** | 0,6 GB |
+
+  (Medidos con lote 1. Con el lote 4 por defecto, el paso de listra92 baja a 42 s.)
+
+  - Energía por tramos, versión becruily: en la intro y las estrofas (0:00–1:20) la rítmica está 7–11 dB por encima de la solista. En el solo final (4:20–6:20) la solista está 5–8 dB por encima.
+  - La versión htdemucs da un resultado parecido en el solo (+5 a +8 dB), pero separa un poco menos en las estrofas (−3,5 a −7,6 dB).
+  - Solista + rítmica = guitarras (error 3·10⁻⁸).
+- **Prueba de punta a punta en la instalación limpia** (usuario demo, servidor de PHP):
+  - Subir «Hotel California» y separarla: 37 s, 6 pistas. Acordes en **B menor**, correcto.
+  - **Dividir guitarra** desde el mezclador. Los modelos se descargaron solos (45 MB + 337 MB, SHA-256 correcto). En total tardó 2 min 20 s con la descarga.
+  - Quedaron *Voz, Batería, Bajo, Rítmica, Solista, Piano, Otros*.
+  - En la canción corta, **por paneo**: «en cola» → lista en 2 s.
+  - Mezclador revisado en tema claro y oscuro y a 400 px, sin errores en la consola.
+- **137 tests PHP** (8 nuevos en `GuitarSplitTest`, con un `guitarras.py` falso en PHP):
+  - solo se reemplaza la guitarra y se conservan los ajustes de las demás pistas;
+  - si falla, queda la guitarra entera;
+  - cancelar;
+  - los argumentos de cada opción;
+  - el Python por defecto;
+  - la preferencia;
+  - que la separación encola la división;
+  - los endpoints, solo para el dueño.
+- **14 tests JS** sin cambios.
+- **Archivos para comparar** las dos versiones, en `storage\app\comparacion-guitarras\becruily` y `\htdemucs` (fuera de git; WAV de 24 bits): «Hotel California - guitar_lead / guitar_rhythm / guitar.wav». Se generaron sobre una copia: no se modificó ninguna canción de tu biblioteca. Puedes borrar la carpeta cuando termines de comparar (unos 600 MB).
+
 ## Problemas conocidos / pendientes
+
+- **Guitarra solista / rítmica:**
+  - **Calidad:** el modelo de listra92 tiene un SDR de 3,2 dB según su autor, bastante más bajo que los de voz o batería. Donde las dos guitarras tocan parecido, algo de una se oye en la otra.
+  - **Por paneo:** solo funciona si la mezcla abre las rítmicas a los lados. Si todo va al centro, la «rítmica» queda casi vacía.
+  - **Deshacer:** para volver a la guitarra entera hay que volver a separar la canción.
+  - **Avisos en el log:** los `FutureWarning` de `rotary_embedding_torch` (`torch.cuda.amp.autocast`) vienen de esa librería y no afectan.
 - **Exportar mezcla usa la memoria del navegador:** la mezcla se renderiza en la RAM (unos 90 MB más para 4–5 minutos) y se envía como WAV. El máximo es unos 21 minutos por exportación, por el límite de subida de 250 MB. Para algo más largo, exporta por tramos.
 - **YouTube cambia a menudo.** Si las descargas empiezan a fallar con «yt-dlp parece desactualizado», pulsa «Actualizar yt-dlp» en Configuración.
 - **Las miniaturas se cargan desde los servidores de imágenes de YouTube** (no se guardan en el PC).

@@ -26,7 +26,7 @@ Cómo se usa la aplicación una vez instalada. Para instalarla y arrancarla, mir
 8. El botón **⬇** de cada pista la descarga en FLAC (por ejemplo `Mi canción - Voz.flac`).
 9. **Exportar mezcla** (barra de reproducción): crea un solo archivo con exactamente lo que oyes (mute, solo, volúmenes, silencios y la Original si está visible).
    - Elige **MP3** (320 kbps), **FLAC** o **WAV**, la **canción completa o un tramo** (con *Ahora* pones el momento actual) y el nombre, que se propone solo («Mi canción - sin batería»).
-   - En canciones separadas, las **mezclas rápidas** *Sin batería*, *Sin guitarra*, *Sin voz* y *Sin bajo* lo hacen todo con un clic.
+   - En canciones separadas, las **mezclas rápidas** *Sin batería*, *Sin guitarra*, *Sin voz* y *Sin bajo* lo hacen todo con un clic. Si dividiste la guitarra, *Sin guitarra* silencia las dos y aparece *Sin guitarra solista*.
    - La descarga empieza sola. Puedes **Cancelar** mientras se mezcla.
    - Si la mezcla iba a saturar, se baja el volumen de todo por igual (el balance no cambia) y la lista indica cuántos dB.
 10. **Mezclas guardadas** (debajo de las pistas): **Guardar esta mezcla** guarda mute, solo, volúmenes, silencios y tramo. Escribe un nombre (doble clic para cambiarlo luego). Con **Cargar** la vuelves a aplicar, con **Exportar** abres el panel con ella y con 🗑 la borras.
@@ -57,6 +57,50 @@ Mientras se analizan puedes **Cancelar**. En el mezclador verás:
 - **Volver a analizar**: repite el análisis (pide confirmación). Tus correcciones no se pierden.
 
 Los acordes quedan guardados: la próxima vez que abras la canción salen de la base de datos al instante, sin volver a analizar.
+
+### Guitarra solista y rítmica
+
+La pista «Guitarra» se puede dividir en dos: **Solista** (el solo y las melodías) y **Rítmica** (los acordes y riffs de acompañamiento). Por ejemplo, para silenciar el solo y tocarlo tú encima.
+
+- **En canciones nuevas:** en *Preferencias → Separar guitarra solista y rítmica* elige una opción. Desde entonces, cada separación divide también la guitarra (unos 1,5 minutos más por canción con GPU).
+- **En canciones ya separadas:** en el mezclador aparece el recuadro **«Separar la guitarra en solista y rítmica»**. Elige la opción y pulsa **Dividir guitarra**. Verás «en cola» y luego «Dividiendo… N %». Puedes **Cancelar**. Al terminar, la página se recarga sola con las pistas **Rítmica** y **Solista** en lugar de **Guitarra**. Las demás pistas y sus ajustes (volumen, mute, silencios) no cambian.
+- **Opciones:**
+
+  | Opción | Cómo lo hace | Tiempo (canción de 6:30, RTX 5060 Ti) |
+  |---|---|---|
+  | **Mejor calidad** (por defecto) | Saca las guitarras de la mezcla original con el modelo de becruily y las divide con el de listra92 | ~1,5 min |
+  | **Más rápido** | Usa la guitarra que ya sacó HTDemucs y la divide con el de listra92 | ~1 min |
+  | **Por paneo** | Sin modelo: lo del centro es la solista y lo de los lados la rítmica. Sirve en canciones con las rítmicas abiertas a izquierda y derecha y el solo al centro | segundos |
+
+- La primera vez se descargan los modelos (unos 380 MB).
+- **Si falla**, la canción sigue con su guitarra entera y el recuadro muestra el motivo y **Reintentar**.
+- **Para volver a la guitarra entera**, vuelve a separar la canción.
+- Ningún modelo es perfecto. En partes donde las dos guitarras tocan parecido, algo de una puede oírse en la otra. Solista + Rítmica suman exactamente la guitarra de la que salieron.
+
+**Desde la línea de comandos** (sin la web), con el Python del separador:
+
+```powershell
+# Mejor calidad: guitar_lead.wav y guitar_rhythm.wav en la carpeta "salida"
+tools\separador\.venv\Scripts\python.exe tools\separador\guitarras.py "D:\Pistas\cancion.mp3" --salida salida
+
+# Más rápido: reutiliza la guitarra que ya sacó htdemucs_6s
+tools\separador\.venv\Scripts\python.exe tools\separador\guitarras.py "cancion.mp3" --salida salida --guitarra htdemucs --pista-guitarra "guitar.flac"
+
+# Por paneo (centro = solista, lados = rítmica)
+tools\separador\.venv\Scripts\python.exe tools\separador\guitarras.py "cancion.mp3" --salida salida --modo paneo
+```
+
+Otras opciones:
+- `--guardar-guitarra`: guarda también `guitar.wav` con todas las guitarras.
+- `--pcm24`: WAV de 24 bits en vez de float32.
+- `--formato FLAC`
+- `--solapes 2`: la mitad de tiempo, con una diferencia mínima.
+- `--lote 1`: para tarjetas con poca VRAM.
+- `--sin-fp16`
+- `--cpu`
+- `--modelos CARPETA`
+
+Al final imprime el tiempo, el dispositivo usado (GPU o procesador) y la ruta de los archivos. Ver `--help`.
 
 ### Agregar canciones desde YouTube
 
@@ -95,6 +139,7 @@ En **tu nombre (abajo a la izquierda) → Configuración → Preferencias** pued
 - qué hacer al subir canciones (preguntar cada vez, separar siempre o solo subir siempre)
 - si detectar acordes automáticamente en las canciones nuevas
 - el modelo de separación (solo aparecen los descargados)
+- si separar también la guitarra en solista y rítmica, y cómo (ver [Guitarra solista y rítmica](#guitarra-solista-y-rítmica))
 - el orden de la lista
 - el volumen general del mezclador
 - si quieres atajos de teclado

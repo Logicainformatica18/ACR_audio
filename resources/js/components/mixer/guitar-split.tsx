@@ -76,7 +76,7 @@ export function GuitarSplit({ songId, info }: { songId: number; info: GuitarInfo
                 <span className="text-muted-foreground flex items-center gap-2">
                     <LoaderCircle className="size-4 animate-spin" />
                     {state?.status === 'pending'
-                        ? 'Guitarra solista y rítmica: en cola (espera a que termine la separación en curso).'
+                        ? 'Guitarra solista y rítmica: en cola (empieza cuando la GPU quede libre; necesita iniciar.bat abierto).'
                         : `Dividiendo la guitarra en solista y rítmica… ${state?.progress ?? 0} %`}
                 </span>
                 <Button size="sm" variant="ghost" onClick={() => void cancel()}>
@@ -97,10 +97,10 @@ export function GuitarSplit({ songId, info }: { songId: number; info: GuitarInfo
                     'Separar la guitarra en solista y rítmica (las demás pistas y sus ajustes no cambian).'
                 )}
             </span>
-            <span className="flex flex-wrap items-center gap-2">
+            <span className="flex w-full min-w-0 flex-wrap items-center gap-2 sm:w-auto">
                 <select
                     aria-label="Cómo dividir la guitarra"
-                    className="border-input bg-background h-8 max-w-full rounded-md border px-2 text-sm sm:max-w-xs"
+                    className="border-input bg-background h-8 w-full min-w-0 rounded-md border px-2 text-sm sm:w-auto sm:max-w-xs"
                     value={mode}
                     onChange={(e) => setMode(e.target.value)}
                 >
