@@ -21,6 +21,8 @@ class TrackSetting extends Model
         'volume',
         'muted',
         'solo',
+        'region_mode',
+        'zones_off',
     ];
 
     protected function casts(): array
@@ -29,6 +31,7 @@ class TrackSetting extends Model
             'volume' => 'float',
             'muted' => 'boolean',
             'solo' => 'boolean',
+            'zones_off' => 'boolean',
         ];
     }
 

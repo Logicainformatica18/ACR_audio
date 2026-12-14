@@ -7,7 +7,7 @@
  * setTargetAtTime(constante SILENCE_TAU). Así suena igual que en el mezclador.
  * Con refuerzo (+dB) se limita el pico real a -1 dBTP (applyBoostLimiter).
  */
-import { isAudible, mergedSilences, SILENCE_TAU, type MixTrackState, type Silence } from '@/lib/mixer/engine';
+import { effectiveSilences, isAudible, SILENCE_TAU, type MixTrackState, type Silence } from '@/lib/mixer/engine';
 import { limitTruePeak, needsLimiter } from '@/lib/mixer/limiter';
 
 export type ExportFormat = 'wav' | 'flac' | 'mp3';
@@ -22,7 +22,8 @@ export interface ExportTrackInfo {
 export interface PlanInput {
     tracks: ExportTrackInfo[];
     mix: MixTrackState[];
-    silences: Pick<Silence, 'trackId' | 'start' | 'end'>[];
+    /** Silencios y zonas activas (`kind`). */
+    silences: Pick<Silence, 'trackId' | 'start' | 'end' | 'kind'>[];
     /** Pistas visibles (la "Original" oculta no se exporta). */
     visibleIds: Set<number>;
     master: number;
@@ -62,7 +63,7 @@ export function buildMixPlan(input: PlanInput): MixPlan {
         .map((t) => ({
             id: t.id,
             volume: t.volume,
-            regions: mergedSilences(input.silences as Silence[], t.id)
+            regions: effectiveSilences(input.silences, t.id, input.duration, t.zonesOff)
                 .map((r) => ({ start: Math.max(r.start, start) - start, end: Math.min(r.end, end) - start }))
                 .filter((r) => r.end - r.start > 0.001),
         }));

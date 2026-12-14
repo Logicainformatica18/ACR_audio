@@ -13,7 +13,7 @@
  * continuous.test.ts) y el estado que sobrevive al cambio de página.
  */
 
-import { loadTrack, MixerEngine, type MixTrackState, type Silence } from '@/lib/mixer/engine';
+import { loadTrack, MixerEngine, type MixTrackState, type RegionKind, type Silence } from '@/lib/mixer/engine';
 
 export interface PlaylistItem {
     id: number;
@@ -162,25 +162,32 @@ export interface DeckTrack {
     volume: number;
     muted: boolean;
     solo: boolean;
-    silences: { start: number; end: number }[];
+    mode?: RegionKind;
+    zones_off?: boolean;
+    silences: { start: number; end: number; kind?: RegionKind }[];
 }
 
 /**
  * Mezcla de la siguiente canción. Por defecto, la SUYA (la guardada). Con
  * «mantener mi mezcla», copia volumen, mute y solo de las pistas del mismo tipo
  * (la guitarra solista con la guitarra solista); las que no existen aquí quedan
- * como estaban guardadas. Los silencios programados nunca se copian.
+ * como estaban guardadas. Los silencios programados y las zonas activas nunca
+ * se copian (son de cada canción), ni el modo ni el interruptor de las zonas.
  */
 export function nextMix(
-    target: Pick<DeckTrack, 'id' | 'stem' | 'volume' | 'muted' | 'solo'>[],
+    target: Pick<DeckTrack, 'id' | 'stem' | 'volume' | 'muted' | 'solo' | 'mode' | 'zones_off'>[],
     from: { stem: string; volume: number; muted: boolean; solo: boolean }[] | null,
 ): MixTrackState[] {
     const byStem = new Map((from ?? []).map((t) => [t.stem, t]));
     return target.map((t) => {
         const src = from ? byStem.get(t.stem) : undefined;
+        const own = {
+            ...(t.mode ? { mode: t.mode } : {}),
+            ...(t.zones_off ? { zonesOff: true } : {}),
+        };
         return src
-            ? { id: t.id, volume: src.volume, muted: src.muted, solo: src.solo }
-            : { id: t.id, volume: t.volume, muted: t.muted, solo: t.solo };
+            ? { id: t.id, volume: src.volume, muted: src.muted, solo: src.solo, ...own }
+            : { id: t.id, volume: t.volume, muted: t.muted, solo: t.solo, ...own };
     });
 }
 
@@ -259,7 +266,9 @@ export function preloadDeck(songId: number, masterVolume: number): Deck {
             for (const t of tracks) engine.addTrack(t.id, buffers.get(t.id)!);
             deck.tracks = tracks;
             deck.loadedIds = new Set(tracks.map((t) => t.id));
-            deck.silences = tracks.flatMap((t) => t.silences.map((s) => ({ key: silenceKey++, trackId: t.id, start: s.start, end: s.end })));
+            deck.silences = tracks.flatMap((t) =>
+                t.silences.map((s) => ({ key: silenceKey++, trackId: t.id, start: s.start, end: s.end, kind: s.kind })),
+            );
             applyMix(deck, null);
             deck.status = 'ready';
         } catch (e) {

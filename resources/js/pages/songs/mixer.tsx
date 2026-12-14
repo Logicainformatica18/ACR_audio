@@ -23,7 +23,17 @@ import {
     type ChordItem,
 } from '@/lib/mixer/chords';
 import { adopt, isRetiring, takeAutoplay, type PlaylistItem } from '@/lib/mixer/continuous';
-import { computeEnvelope, isAudible, loadTrack, mergedSilences, MixerEngine, type MixTrackState, type Silence } from '@/lib/mixer/engine';
+import {
+    computeEnvelope,
+    effectiveSilences,
+    isAudible,
+    isZone,
+    loadTrack,
+    MixerEngine,
+    type MixTrackState,
+    type RegionKind,
+    type Silence,
+} from '@/lib/mixer/engine';
 import {
     antiClipGain,
     applyBoostLimiter,
@@ -82,7 +92,11 @@ interface MixerTrack {
     volume: number;
     muted: boolean;
     solo: boolean;
-    silences: { start: number; end: number }[];
+    /** Qué crea el arrastre en la pista: silencio o zona activa. */
+    mode: RegionKind;
+    /** Zonas activas apagadas temporalmente. */
+    zones_off: boolean;
+    silences: { start: number; end: number; kind?: RegionKind }[];
 }
 
 interface Props {
@@ -138,11 +152,11 @@ export default function Mixer({
     const [mix, setMix] = useState<MixTrackState[]>(() =>
         tracks.map((t) => {
             const inherited = adoptedDeck?.inherited ? adoptedDeck.mix.find((m) => m.id === t.id) : undefined;
-            return inherited ?? { id: t.id, volume: t.volume, muted: t.muted, solo: t.solo };
+            return inherited ?? { id: t.id, volume: t.volume, muted: t.muted, solo: t.solo, mode: t.mode, zonesOff: t.zones_off };
         }),
     );
     const [silences, setSilences] = useState<Silence[]>(() =>
-        tracks.flatMap((t) => t.silences.map((s) => ({ key: nextKey++, trackId: t.id, start: s.start, end: s.end }))),
+        tracks.flatMap((t) => t.silences.map((s) => ({ key: nextKey++, trackId: t.id, start: s.start, end: s.end, kind: s.kind ?? 'silence' }))),
     );
     const [master, setMaster] = useState(preferences.master_volume);
 
@@ -265,8 +279,8 @@ export default function Mixer({
     const payload = useMemo(
         () => ({
             master_volume: master,
-            tracks: mix.map((t) => ({ id: t.id, volume: t.volume, muted: t.muted, solo: t.solo })),
-            silences: silences.map((s) => ({ track_id: s.trackId, start: +s.start.toFixed(3), end: +s.end.toFixed(3) })),
+            tracks: mix.map(trackPayload),
+            silences: silences.map(regionPayload),
         }),
         [mix, silences, master],
     );
@@ -455,8 +469,8 @@ export default function Mixer({
     /** Ajustes actuales del mezclador como mezcla guardable. */
     const currentSettings = (): MixSettings => ({
         master,
-        tracks: mix.map((t) => ({ id: t.id, volume: t.volume, muted: t.muted, solo: t.solo })),
-        silences: silences.map((s) => ({ track_id: s.trackId, start: +s.start.toFixed(3), end: +s.end.toFixed(3) })),
+        tracks: mix.map(trackPayload),
+        silences: silences.map(regionPayload),
         show_original: showOriginal,
         range: exportRange,
     });
@@ -464,15 +478,18 @@ export default function Mixer({
     const summarize = (s: MixSettings) => {
         const visible = new Set(tracks.filter((t) => !t.original || s.show_original).map((t) => t.id));
         const input = planInput({
-            mix: s.tracks,
-            silences: s.silences.map((x, i) => ({ key: -i - 1, trackId: x.track_id, start: x.start, end: x.end })),
+            mix: s.tracks.map(trackFromSaved),
+            silences: s.silences.map((x, i) => ({ key: -i - 1, trackId: x.track_id, start: x.start, end: x.end, kind: x.kind })),
             master: s.master,
             range: s.range,
             visible,
         });
         const desc = describeMix(input);
         const parts = [desc.charAt(0).toUpperCase() + desc.slice(1)];
-        if (s.silences.length) parts.push(`${s.silences.length} silencio${s.silences.length > 1 ? 's' : ''}`);
+        const nZones = s.silences.filter(isZone).length;
+        const nSil = s.silences.length - nZones;
+        if (nSil) parts.push(`${nSil} silencio${nSil > 1 ? 's' : ''}`);
+        if (nZones) parts.push(`${nZones} zona${nZones > 1 ? 's' : ''} activa${nZones > 1 ? 's' : ''}`);
         if (s.range) parts.push(`tramo ${fmt(s.range.start)}–${fmt(s.range.end)}`);
         const boosted = s.tracks.filter((t) => t.volume > 1.0005).length;
         if (boosted) parts.push(`refuerzo en ${boosted} pista${boosted > 1 ? 's' : ''}`);
@@ -510,8 +527,8 @@ export default function Mixer({
     const loadMix = (m: SavedMix) => {
         const s = m.settings;
         const byId = new Map(s.tracks.map((t) => [t.id, t]));
-        setMix((list) => list.map((t) => (byId.has(t.id) ? { ...t, ...byId.get(t.id)! } : t)));
-        setSilences(s.silences.map((x) => ({ key: nextKey++, trackId: x.track_id, start: x.start, end: x.end })));
+        setMix((list) => list.map((t) => (byId.has(t.id) ? { ...t, ...trackFromSaved(byId.get(t.id)!) } : t)));
+        setSilences(s.silences.map((x) => ({ key: nextKey++, trackId: x.track_id, start: x.start, end: x.end, kind: x.kind ?? 'silence' })));
         setMaster(s.master);
         if (originalTrack && s.show_original !== showOriginal) void setOriginalVisible(s.show_original);
         setExportRange(s.range);
@@ -695,13 +712,14 @@ export default function Mixer({
             const left = (duration ? clamp(t / duration, 0, 1) * 100 : 0) + '%';
             for (const el of heads.current.values()) el.style.left = left;
             for (const [id, row] of rows.current) {
-                const sil = mergedSilences(silences, id).some((r) => t >= r.start && t < r.end);
+                const zonesOff = mix.find((m) => m.id === id)?.zonesOff;
+                const sil = effectiveSilences(silences, id, duration, zonesOff).some((r) => t >= r.start && t < r.end);
                 row.dataset.silenced = sil ? 'true' : 'false';
             }
             updateChordUI(t);
             zoomMove.current?.(t);
         },
-        [duration, silences, updateChordUI],
+        [duration, silences, mix, updateChordUI],
     );
 
     useEffect(() => {
@@ -766,17 +784,25 @@ export default function Mixer({
     const updateTrack = (id: number, patch: Partial<MixTrackState>) => setMix((list) => list.map((t) => (t.id === id ? { ...t, ...patch } : t)));
 
     const addSilence = useCallback(
-        (trackId: number, start: number, end: number): boolean => {
+        (trackId: number, start: number, end: number, kind: RegionKind = 'silence'): boolean => {
             start = clamp(start, 0, duration);
             end = clamp(end, 0, duration);
             if (end - start < 0.1) return false;
-            setSilences((list) => [...list, { key: nextKey++, trackId, start, end }]);
-            setMessage(`Silencio agregado en ${meta.get(trackId)?.label} de ${fmtR(start)} a ${fmtR(end)}.`);
+            setSilences((list) => [...list, { key: nextKey++, trackId, start, end, kind }]);
+            const label = meta.get(trackId)?.label;
+            setMessage(
+                kind === 'zone'
+                    ? `Zona activa en ${label} de ${fmtR(start)} a ${fmtR(end)}: fuera de sus zonas, la pista queda en silencio.`
+                    : `Silencio agregado en ${label} de ${fmtR(start)} a ${fmtR(end)}.`,
+            );
             return true;
         },
         [duration, meta],
     );
     const removeSilence = (key: number) => setSilences((list) => list.filter((s) => s.key !== key));
+    /** Mover o redimensionar un silencio o una zona. */
+    const changeRegion = (key: number, start: number, end: number) =>
+        setSilences((list) => list.map((s) => (s.key === key ? { ...s, start: clamp(start, 0, duration), end: clamp(end, 0, duration) } : s)));
 
     // ----- Atajos de teclado -----
     useEffect(() => {
@@ -969,7 +995,7 @@ export default function Mixer({
 
                     {/* Pistas (espacio principal) y, a su derecha, el video; en pantallas angostas el video va arriba. */}
                     <div className="flex flex-col gap-3 lg:flex-row lg:items-start">
-                        <VideoPanel songId={song.id} video={video} onElement={onVideoElement} />
+                        <VideoPanel songId={song.id} video={video} onElement={onVideoElement} playing={playing} onToggle={() => void togglePlay()} />
                         {/* Mezclador */}
                         <div className="grid min-w-0 flex-1 gap-1.5" aria-busy={!ready}>
                             {/* Regla de tiempo */}
@@ -1131,9 +1157,21 @@ export default function Mixer({
                                                 envelope={envelopes[t.id] ?? null}
                                                 silences={silences.filter((s) => s.trackId === t.id)}
                                                 dimmed={!audible}
+                                                mode={t.mode ?? 'silence'}
+                                                zonesOff={!!t.zonesOff}
                                                 onSeek={seek}
-                                                onAddSilence={(a, b) => addSilence(t.id, a, b)}
+                                                onAddRegion={(a, b, kind) => addSilence(t.id, a, b, kind)}
+                                                onChangeRegion={changeRegion}
                                                 onRemoveSilence={removeSilence}
+                                                onModeChange={(mode) => updateTrack(t.id, { mode })}
+                                                onZonesOffChange={(off) => {
+                                                    updateTrack(t.id, { zonesOff: off });
+                                                    setMessage(
+                                                        off
+                                                            ? `Zonas de ${m.label} apagadas: suena completa.`
+                                                            : `Zonas de ${m.label} encendidas: solo suena dentro de ellas.`,
+                                                    );
+                                                }}
                                                 headRef={(el) => setHead(`t${t.id}`, el)}
                                             />
                                         ) : (
@@ -1249,7 +1287,7 @@ export default function Mixer({
                         onRemove={removeSilence}
                         onClear={() => {
                             setSilences([]);
-                            setMessage('Se quitaron todos los silencios.');
+                            setMessage('Se quitaron todos los silencios y zonas activas.');
                         }}
                         onGo={(t) => seek(Math.max(0, t - 2))}
                     />
@@ -1456,7 +1494,7 @@ interface SilencesPanelProps {
     duration: number;
     disabled: boolean;
     now: () => number;
-    onAdd: (trackId: number, start: number, end: number) => boolean;
+    onAdd: (trackId: number, start: number, end: number, kind?: RegionKind) => boolean;
     onRemove: (key: number) => void;
     onClear: () => void;
     onGo: (t: number) => void;
@@ -1464,6 +1502,7 @@ interface SilencesPanelProps {
 
 function SilencesPanel({ tracks, silences, duration, disabled, now, onAdd, onRemove, onClear, onGo }: SilencesPanelProps) {
     const [trackId, setTrackId] = useState(tracks[0]?.id ?? 0);
+    const [kind, setKind] = useState<RegionKind>('silence');
     const [from, setFrom] = useState('');
     const [to, setTo] = useState('');
     const [error, setError] = useState('');
@@ -1478,7 +1517,7 @@ function SilencesPanel({ tracks, silences, duration, disabled, now, onAdd, onRem
         if (isNaN(s) || isNaN(e)) return setError('Escribe los tiempos como minutos:segundos, por ejemplo 1:30.');
         if (e <= s) return setError('El final tiene que ser posterior al inicio.');
         if (s >= duration) return setError(`La canción dura ${fmt(duration)}; el inicio queda fuera.`);
-        if (onAdd(trackId, s, e)) {
+        if (onAdd(trackId, s, e, kind)) {
             setFrom('');
             setTo('');
         }
@@ -1488,11 +1527,11 @@ function SilencesPanel({ tracks, silences, duration, disabled, now, onAdd, onRem
         <section className="space-y-4 border-t pt-6" aria-labelledby="silencios">
             <div>
                 <h2 id="silencios" className="text-xl font-semibold">
-                    Silencios programados
+                    Silencios y zonas activas
                 </h2>
                 <p className="text-muted-foreground max-w-prose text-sm">
-                    Cada silencio apaga una pista entre dos momentos de la canción. Se guardan automáticamente y vuelven la próxima vez que abras esta
-                    canción.
+                    Un silencio apaga una pista entre dos momentos. Una zona activa es lo contrario: si una pista tiene zonas, solo suena dentro de
+                    ellas (y un silencio dentro de una zona gana). Se guardan automáticamente y vuelven la próxima vez que abras esta canción.
                 </p>
             </div>
 
@@ -1511,10 +1550,21 @@ function SilencesPanel({ tracks, silences, duration, disabled, now, onAdd, onRem
                         ))}
                     </select>
                 </label>
+                <label className="text-muted-foreground flex flex-col gap-1 text-sm">
+                    Tipo
+                    <select
+                        value={kind}
+                        onChange={(e) => setKind(e.target.value as RegionKind)}
+                        className="bg-background text-foreground rounded-md border px-2 py-1.5"
+                    >
+                        <option value="silence">Silencio</option>
+                        <option value="zone">Zona activa</option>
+                    </select>
+                </label>
                 <TimeField id="fFrom" label="Desde" value={from} onChange={setFrom} placeholder="0:00" onNow={() => setFrom(fmtR(now()))} />
                 <TimeField id="fTo" label="Hasta" value={to} onChange={setTo} placeholder="0:30" onNow={() => setTo(fmtR(now()))} />
                 <Button type="button" onClick={add} className="bg-[var(--mx-accent)] text-[var(--mx-accent-ink)] hover:bg-[var(--mx-accent)]/90">
-                    Agregar silencio
+                    {kind === 'zone' ? 'Agregar zona activa' : 'Agregar silencio'}
                 </Button>
                 {error && (
                     <p className="w-full text-sm text-red-700 dark:text-red-400" role="alert">
@@ -1524,7 +1574,9 @@ function SilencesPanel({ tracks, silences, duration, disabled, now, onAdd, onRem
             </fieldset>
 
             {sorted.length === 0 ? (
-                <p className="text-muted-foreground text-sm">Aún no hay silencios. Arrastra sobre una pista o usa el formulario.</p>
+                <p className="text-muted-foreground text-sm">
+                    Aún no hay silencios ni zonas. Arrastra sobre una pista (con Shift, lo contrario del modo de la pista) o usa el formulario.
+                </p>
             ) : (
                 <>
                     <ul className="grid gap-1.5">
@@ -1537,7 +1589,12 @@ function SilencesPanel({ tracks, silences, duration, disabled, now, onAdd, onRem
                                     className="bg-card grid grid-cols-[auto_1fr_auto_auto_auto] items-center gap-3 rounded-md border px-3 py-2 text-sm"
                                 >
                                     <span className="size-3 rounded-full" style={{ background: t.color }} aria-hidden />
-                                    <span className="truncate">{t.label}</span>
+                                    <span className="truncate">
+                                        {t.label}{' '}
+                                        <span className={isZone(s) ? 'text-emerald-700 dark:text-emerald-400' : 'text-muted-foreground'}>
+                                            · {isZone(s) ? 'zona activa' : 'silencio'}
+                                        </span>
+                                    </span>
                                     <span className="text-muted-foreground tabular-nums">
                                         {fmtR(s.start)} a {fmtR(s.end)}
                                     </span>
@@ -1552,13 +1609,13 @@ function SilencesPanel({ tracks, silences, duration, disabled, now, onAdd, onRem
                         })}
                     </ul>
                     <Button variant="outline" onClick={() => setConfirmClear(true)}>
-                        Quitar todos los silencios
+                        Quitar todos
                     </Button>
                     <ConfirmDialog
                         open={confirmClear}
                         onOpenChange={setConfirmClear}
-                        title="¿Quitar todos los silencios?"
-                        description={`Se quitarán los ${sorted.length} silencios programados de esta canción.`}
+                        title="¿Quitar todos los silencios y zonas?"
+                        description={`Se quitarán los ${sorted.length} silencios y zonas activas de esta canción.`}
                         confirmLabel="Quitar todos"
                         destructive
                         onConfirm={() => {
@@ -1605,4 +1662,19 @@ function TimeField({
             </div>
         </div>
     );
+}
+
+/** Pista tal como se guarda (autoguardado y mezclas). */
+function trackPayload(t: MixTrackState) {
+    return { id: t.id, volume: t.volume, muted: t.muted, solo: t.solo, mode: t.mode ?? 'silence', zones_off: !!t.zonesOff };
+}
+
+/** Silencio o zona tal como se guarda. */
+function regionPayload(s: Silence) {
+    return { track_id: s.trackId, kind: s.kind ?? 'silence', start: +s.start.toFixed(3), end: +s.end.toFixed(3) };
+}
+
+/** Pista de una mezcla guardada (las antiguas no traen modo ni interruptor de zonas). */
+function trackFromSaved(t: MixSettings['tracks'][number]): MixTrackState {
+    return { id: t.id, volume: t.volume, muted: t.muted, solo: t.solo, mode: t.mode ?? 'silence', zonesOff: t.zones_off ?? false };
 }

@@ -13,14 +13,25 @@ export interface MixTrackState {
     volume: number; // 0 a 1 (100 %); hasta MAX_VOLUME (+12 dB) con el limitador
     muted: boolean;
     solo: boolean;
+    /** Qué crea el arrastre sobre la pista (no cambia lo que suena). */
+    mode?: RegionKind;
+    /** Zonas activas apagadas temporalmente: la pista suena completa (salvo sus silencios). */
+    zonesOff?: boolean;
 }
+
+/** silence: la pista no suena en el tramo. zone (zona activa): la pista solo suena dentro de sus zonas. */
+export type RegionKind = 'silence' | 'zone';
 
 export interface Silence {
     key: number; // identificador local (no viene de la BD)
     trackId: number;
     start: number; // segundos
     end: number;
+    /** Sin indicar = silencio (así eran todos antes de las zonas activas). */
+    kind?: RegionKind;
 }
+
+export const isZone = (s: { kind?: RegionKind }) => s.kind === 'zone';
 
 interface EngineTrack {
     id: number;
@@ -41,19 +52,52 @@ export function isAudible(t: MixTrackState, anySolo: boolean): boolean {
     return anySolo ? t.solo && !t.muted : !t.muted;
 }
 
-/** Une silencios solapados de una pista: [[1,3],[2,5]] -> [[1,5]] */
-export function mergedSilences(silences: Silence[], trackId: number): { start: number; end: number }[] {
-    const list = silences
-        .filter((s) => s.trackId === trackId)
-        .map((s) => ({ start: s.start, end: s.end }))
-        .sort((a, b) => a.start - b.start);
-    const out: { start: number; end: number }[] = [];
+type Range = { start: number; end: number };
+
+/** Une tramos solapados: [[1,3],[2,5]] -> [[1,5]] */
+export function mergeRanges(ranges: Range[]): Range[] {
+    const list = ranges.map((s) => ({ start: s.start, end: s.end })).sort((a, b) => a.start - b.start);
+    const out: Range[] = [];
     for (const r of list) {
         const last = out[out.length - 1];
         if (last && r.start <= last.end) last.end = Math.max(last.end, r.end);
         else out.push({ ...r });
     }
     return out;
+}
+
+type Region = Pick<Silence, 'trackId' | 'start' | 'end' | 'kind'>;
+
+/** Silencios (no zonas) de una pista, unidos: [[1,3],[2,5]] -> [[1,5]] */
+export function mergedSilences(silences: Region[], trackId: number): Range[] {
+    return mergeRanges(silences.filter((s) => s.trackId === trackId && !isZone(s)));
+}
+
+/** Zonas activas de una pista, unidas. */
+export function mergedZones(silences: Region[], trackId: number): Range[] {
+    return mergeRanges(silences.filter((s) => s.trackId === trackId && isZone(s)));
+}
+
+/**
+ * Tramos en que la pista NO suena: sus silencios más todo lo que queda fuera
+ * de sus zonas activas (de 0 a `duration`). Sin zonas, o con las zonas
+ * apagadas, solo los silencios: la pista nunca se silencia entera por no
+ * tener zonas. Un silencio dentro de una zona gana (sigue en la lista).
+ * Lo usan el reproductor y la exportación, para que suenen igual.
+ */
+export function effectiveSilences(silences: Region[], trackId: number, duration: number, zonesOff = false): Range[] {
+    const own = mergedSilences(silences, trackId);
+    const zones = zonesOff ? [] : mergedZones(silences, trackId);
+    if (!zones.length) return own;
+    const end = Math.max(duration, zones[zones.length - 1].end);
+    const outside: Range[] = [];
+    let cursor = 0;
+    for (const z of zones) {
+        if (z.start > cursor) outside.push({ start: cursor, end: z.start });
+        cursor = Math.max(cursor, z.end);
+    }
+    if (end > cursor) outside.push({ start: cursor, end });
+    return mergeRanges([...own, ...outside]);
 }
 
 /** Envolvente de amplitud (máximos por columna) para dibujar la onda. */
@@ -337,7 +381,7 @@ export class MixerEngine implements BusClient {
             g.cancelScheduledValues(n);
             g.setValueAtTime(g.value, n);
             const base = isAudible(st, anySolo) ? st.volume : 0;
-            const regs = mergedSilences(this.silences, st.id);
+            const regs = effectiveSilences(this.silences, st.id, this.duration, st.zonesOff);
             const inside = regs.some((r) => p0 >= r.start && p0 < r.end);
             g.setTargetAtTime(inside ? 0 : base, n, 0.012);
             if (this.playing && base > 0) {

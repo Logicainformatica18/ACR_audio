@@ -84,7 +84,10 @@ class MixerController extends Controller
             'volume' => $track->setting?->volume ?? 1.0,
             'muted' => (bool) ($track->setting?->muted ?? false),
             'solo' => (bool) ($track->setting?->solo ?? false),
+            'mode' => $track->setting?->region_mode ?? ScheduledSilence::KIND_SILENCE,
+            'zones_off' => (bool) ($track->setting?->zones_off ?? false),
             'silences' => $track->silences->map(fn ($s) => [
+                'kind' => $s->kind ?? ScheduledSilence::KIND_SILENCE,
                 'start' => $s->start_seconds,
                 'end' => $s->end_seconds,
             ])->values(),
@@ -277,13 +280,16 @@ class MixerController extends Controller
                     'volume' => round((float) $t['volume'], 3),
                     'muted' => (bool) $t['muted'],
                     'solo' => (bool) $t['solo'],
+                    'region_mode' => $t['mode'] ?? ScheduledSilence::KIND_SILENCE,
+                    'zones_off' => (bool) ($t['zones_off'] ?? false),
                 ]);
             }
 
-            // Los silencios se reemplazan completos: es el estado que ve el usuario.
+            // Silencios y zonas activas se reemplazan completos: es el estado que ve el usuario.
             ScheduledSilence::whereIn('track_id', $tracks->keys())->delete();
             foreach ($data['silences'] as $s) {
                 $tracks[$s['track_id']]->silences()->create([
+                    'kind' => $s['kind'] ?? ScheduledSilence::KIND_SILENCE,
                     'start_seconds' => round((float) $s['start'], 3),
                     'end_seconds' => round((float) $s['end'], 3),
                 ]);

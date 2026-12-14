@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests;
 
+use App\Models\ScheduledSilence;
 use App\Models\Song;
 use App\Models\TrackSetting;
 use Illuminate\Foundation\Http\FormRequest;
@@ -39,10 +40,13 @@ class SaveMixerRequest extends FormRequest
             'tracks.*.volume' => ['required', 'numeric', 'between:0,'.TrackSetting::MAX_VOLUME],
             'tracks.*.muted' => ['required', 'boolean'],
             'tracks.*.solo' => ['required', 'boolean'],
+            'tracks.*.mode' => ['sometimes', Rule::in(ScheduledSilence::KINDS)],
+            'tracks.*.zones_off' => ['sometimes', 'boolean'],
             'silences' => ['present', 'array', 'max:'.self::MAX_SILENCES],
             'silences.*.track_id' => ['required', 'integer', Rule::in($trackIds)],
             'silences.*.start' => ['required', 'numeric', 'min:0', "max:{$maxTime}"],
             'silences.*.end' => ['required', 'numeric', 'min:0', "max:{$maxTime}"],
+            'silences.*.kind' => ['sometimes', Rule::in(ScheduledSilence::KINDS)],
         ];
     }
 
@@ -52,7 +56,8 @@ class SaveMixerRequest extends FormRequest
             function (Validator $validator) {
                 foreach ((array) $this->input('silences', []) as $i => $s) {
                     if (is_numeric($s['start'] ?? null) && is_numeric($s['end'] ?? null) && $s['end'] - $s['start'] < 0.05) {
-                        $validator->errors()->add("silences.{$i}.end", 'El final de un silencio debe ser posterior al inicio.');
+                        $what = ($s['kind'] ?? null) === ScheduledSilence::KIND_ZONE ? 'una zona activa' : 'un silencio';
+                        $validator->errors()->add("silences.{$i}.end", "El final de {$what} debe ser posterior al inicio.");
                     }
                 }
             },

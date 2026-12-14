@@ -1,10 +1,11 @@
 import { Button } from '@/components/ui/button';
+import { clickGate, HINT_MS, isDrag } from '@/lib/mixer/video-click';
 import { adoptGhost, isGhost } from '@/lib/mixer/video-handoff';
 import { cornerStyle, nearestCorner, readVideoPrefs, saveVideoPrefs, type VideoPrefs } from '@/lib/mixer/video-layout';
 import { cn } from '@/lib/utils';
 import { router } from '@inertiajs/react';
 import axios, { AxiosError } from 'axios';
-import { Download, Eye, EyeOff, LoaderCircle, Maximize, PictureInPicture2, RotateCcw, Scaling, Undo2, Video } from 'lucide-react';
+import { Download, Eye, EyeOff, LoaderCircle, Maximize, Pause, PictureInPicture2, Play, RotateCcw, Scaling, Undo2, Video } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { toast } from 'sonner';
 
@@ -22,6 +23,10 @@ interface Props {
     video: SongVideo | null;
     /** Elemento <video> listo (o null al ocultarlo): la página lo sincroniza con el audio. */
     onElement: (el: HTMLVideoElement | null) => void;
+    /** ¿Suena el mezclador? (el botón central muestra ▶ en pausa). */
+    playing: boolean;
+    /** Reproducir/pausar el mismo reproductor que la barra (audio y video juntos). */
+    onToggle: () => void;
 }
 
 /** Clases del <video> (aquí, en texto, para que Tailwind las genere: el elemento se crea a mano). */
@@ -33,7 +38,7 @@ const VIDEO_CLASS = 'mx-auto block aspect-video w-full max-h-[25vh] object-conta
  * flotante (se arrastra a una esquina) u oculto. Las canciones subidas como
  * archivo no tienen (no se muestra nada).
  */
-export function VideoPanel({ songId, video, onElement }: Props) {
+export function VideoPanel({ songId, video, onElement, playing, onToggle }: Props) {
     const [prefs, setPrefsState] = useState<VideoPrefs>(readVideoPrefs);
     const [busy, setBusy] = useState(false);
     const [drag, setDrag] = useState<{ x: number; y: number } | null>(null);
@@ -41,6 +46,29 @@ export function VideoPanel({ songId, video, onElement }: Props) {
     const host = useRef<HTMLDivElement>(null);
     /** Se entró en pantalla completa con el botón de tamaño: al salir, vuelve a pequeño. */
     const cycledFull = useRef(false);
+    /** El último gesto sobre el video flotante fue un arrastre: ese clic no reproduce. */
+    const dragged = useRef(false);
+    /** ⏸ visible un momento al mover el mouse durante la reproducción. */
+    const [hint, setHint] = useState(false);
+    const hintTimer = useRef(0);
+    const toggleRef = useRef(onToggle);
+    toggleRef.current = onToggle;
+    const [gate] = useState(() =>
+        clickGate(
+            () => toggleRef.current(),
+            () => {
+                if (document.fullscreenElement) void document.exitFullscreen().catch(() => {});
+                else void box.current?.requestFullscreen?.().catch(() => toast.error('El navegador no permitió la pantalla completa.'));
+            },
+        ),
+    );
+    useEffect(
+        () => () => {
+            gate.cancel();
+            window.clearTimeout(hintTimer.current);
+        },
+        [gate],
+    );
     const status = video?.status ?? null;
     const show = prefs.show;
 
@@ -143,12 +171,22 @@ export function VideoPanel({ songId, video, onElement }: Props) {
         const rect = e.currentTarget.getBoundingClientRect();
         const dx = e.clientX - rect.left;
         const dy = e.clientY - rect.top;
+        const x0 = e.clientX;
+        const y0 = e.clientY;
+        let moving = false;
+        dragged.current = false;
         e.currentTarget.setPointerCapture(e.pointerId);
-        const move = (ev: PointerEvent) => setDrag({ x: ev.clientX - dx, y: ev.clientY - dy });
+        const move = (ev: PointerEvent) => {
+            if (!moving && !isDrag(ev.clientX - x0, ev.clientY - y0)) return;
+            moving = true;
+            setDrag({ x: ev.clientX - dx, y: ev.clientY - dy });
+        };
         const up = (ev: PointerEvent) => {
             window.removeEventListener('pointermove', move);
             window.removeEventListener('pointerup', up);
             setDrag(null);
+            dragged.current = moving;
+            if (!moving) return; // fue un clic: lo maneja onClick
             const cx = ev.clientX - dx + rect.width / 2;
             const cy = ev.clientY - dy + rect.height / 2;
             setPrefs({ corner: nearestCorner(cx, cy, window.innerWidth, window.innerHeight) });
@@ -246,13 +284,46 @@ export function VideoPanel({ songId, video, onElement }: Props) {
                     style={prefs.floating ? floatPos : undefined}
                     className={cn(
                         'relative overflow-hidden rounded-xl bg-black',
-                        prefs.floating && 'fixed z-50 w-[min(360px,60vw)] cursor-move touch-none shadow-2xl ring-1 ring-black/20',
+                        prefs.floating ? 'fixed z-50 w-[min(360px,60vw)] cursor-move touch-none shadow-2xl ring-1 ring-black/20' : 'cursor-pointer',
                         '[&:fullscreen]:flex [&:fullscreen]:w-auto [&:fullscreen]:cursor-auto [&:fullscreen]:items-center [&:fullscreen]:rounded-none',
                     )}
-                    title={prefs.floating ? 'Arrástralo a otra esquina' : undefined}
+                    onClick={() => {
+                        if (dragged.current) {
+                            dragged.current = false; // soltar tras arrastrar no reproduce
+                            return;
+                        }
+                        gate.click();
+                    }}
+                    onPointerMove={() => {
+                        if (!playing) return;
+                        setHint(true);
+                        window.clearTimeout(hintTimer.current);
+                        hintTimer.current = window.setTimeout(() => setHint(false), HINT_MS);
+                    }}
+                    title={
+                        prefs.floating
+                            ? 'Clic: reproducir o pausar. Doble clic: pantalla completa. Arrástralo a otra esquina.'
+                            : 'Clic: reproducir o pausar. Doble clic: pantalla completa.'
+                    }
                 >
                     {/* El <video> se crea a mano (ver el efecto): así puede quedarse fundiéndose al cambiar de canción. */}
                     <div ref={host} className="contents" />
+                    {/* ▶ en pausa; ⏸ un momento al mover el mouse mientras suena. Encima del video que se funde (z 40). */}
+                    <div
+                        aria-hidden
+                        className={cn(
+                            'pointer-events-none absolute inset-0 z-[45] grid place-items-center transition-opacity duration-300',
+                            !playing || hint ? 'opacity-100' : 'opacity-0',
+                        )}
+                    >
+                        <span className="grid size-16 place-items-center rounded-full bg-black/45 text-white shadow-lg ring-1 ring-white/30 backdrop-blur-sm [:fullscreen_&]:size-24">
+                            {playing ? (
+                                <Pause className="size-8 fill-current [:fullscreen_&]:size-12" />
+                            ) : (
+                                <Play className="ml-1 size-8 fill-current [:fullscreen_&]:size-12" />
+                            )}
+                        </span>
+                    </div>
                 </div>
             )}
             {show && prefs.floating && <p className="text-muted-foreground hidden text-xs lg:block">El video está flotando.</p>}

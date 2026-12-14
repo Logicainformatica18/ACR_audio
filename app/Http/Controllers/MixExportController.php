@@ -164,10 +164,13 @@ class MixExportController extends Controller
             'settings.tracks.*.volume' => ['required', 'numeric', 'between:0,'.TrackSetting::MAX_VOLUME],
             'settings.tracks.*.muted' => ['required', 'boolean'],
             'settings.tracks.*.solo' => ['required', 'boolean'],
+            'settings.tracks.*.mode' => ['sometimes', 'in:silence,zone'],
+            'settings.tracks.*.zones_off' => ['sometimes', 'boolean'],
             'settings.silences' => ['present_with:settings', 'array', 'max:500'],
             'settings.silences.*.track_id' => ['required', 'integer', 'in:'.implode(',', $trackIds ?: [0])],
             'settings.silences.*.start' => ['required', 'numeric', 'min:0', "max:{$max}"],
             'settings.silences.*.end' => ['required', 'numeric', 'gt:settings.silences.*.start', "max:{$max}"],
+            'settings.silences.*.kind' => ['sometimes', 'in:silence,zone'],
             'settings.show_original' => ['sometimes', 'boolean'],
             'settings.range' => ['nullable', 'array'],
             'settings.range.start' => ['required_with:settings.range', 'numeric', 'min:0', "max:{$max}"],
@@ -183,8 +186,20 @@ class MixExportController extends Controller
             $s = $data['settings'];
             $settings = [
                 'master' => round((float) $s['master'], 3),
-                'tracks' => array_map(fn ($t) => ['id' => (int) $t['id'], 'volume' => round((float) $t['volume'], 3), 'muted' => (bool) $t['muted'], 'solo' => (bool) $t['solo']], $s['tracks']),
-                'silences' => array_map(fn ($x) => ['track_id' => (int) $x['track_id'], 'start' => round((float) $x['start'], 3), 'end' => round((float) $x['end'], 3)], $s['silences'] ?? []),
+                'tracks' => array_map(fn ($t) => [
+                    'id' => (int) $t['id'],
+                    'volume' => round((float) $t['volume'], 3),
+                    'muted' => (bool) $t['muted'],
+                    'solo' => (bool) $t['solo'],
+                    'mode' => $t['mode'] ?? 'silence',
+                    'zones_off' => (bool) ($t['zones_off'] ?? false),
+                ], $s['tracks']),
+                'silences' => array_map(fn ($x) => [
+                    'track_id' => (int) $x['track_id'],
+                    'kind' => $x['kind'] ?? 'silence',
+                    'start' => round((float) $x['start'], 3),
+                    'end' => round((float) $x['end'], 3),
+                ], $s['silences'] ?? []),
                 'show_original' => (bool) ($s['show_original'] ?? false),
                 'range' => isset($s['range']) ? ['start' => round((float) $s['range']['start'], 3), 'end' => round((float) $s['range']['end'], 3)] : null,
             ];

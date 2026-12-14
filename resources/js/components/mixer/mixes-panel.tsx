@@ -7,8 +7,9 @@ import { useState } from 'react';
 
 export interface MixSettings {
     master: number;
-    tracks: { id: number; volume: number; muted: boolean; solo: boolean }[];
-    silences: { track_id: number; start: number; end: number }[];
+    tracks: { id: number; volume: number; muted: boolean; solo: boolean; mode?: 'silence' | 'zone'; zones_off?: boolean }[];
+    /** Silencios y zonas activas (`kind`; sin indicar = silencio, como en las mezclas antiguas). */
+    silences: { track_id: number; start: number; end: number; kind?: 'silence' | 'zone' }[];
     show_original: boolean;
     range: { start: number; end: number } | null;
 }

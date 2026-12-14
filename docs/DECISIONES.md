@@ -400,3 +400,13 @@ Diagnóstico: con «The crush of love» (#46), la separación terminó en 25 s (
 | R8 | La fase D se hace en el navegador (sin renderizar mezclas en el servidor): clic derecho en la carpeta → «Reproducir todo» / «en aleatorio» activa la reproducción continua y abre la primera, que empieza sola | Se reaprovecha el motor del mezclador; cada canción con su mezcla guardada, como pedía D |
 | R9 | **Crossfade de video:** el `<video>` se crea a mano (no con React) para poder sacarlo de la página que termina; queda flotando en su sitio y se desvanece durante el crossfade, y la página siguiente lo pone encima del suyo y termina el fundido | Un fundido encadenado de video igual al del audio, sin cortes mientras se carga la página siguiente. Si se pasa de canción en pantalla completa, el navegador sale de ella |
 
+
+## Zonas activas y botón ▶ sobre el video (13/12/2026)
+
+| # | Decisión | Por qué |
+|---|----------|---------|
+| Z1 | Las zonas activas se guardan en la misma tabla que los silencios (`scheduled_silences.kind` = `silence` o `zone`); cada pista guarda su modo (`region_mode`) y el interruptor `zones_off` en `track_settings` | Un solo guardado y un solo límite (500). Las mezclas antiguas, sin tipo, cargan como silencios |
+| Z2 | El motor y la exportación no cambian: reciben los **silencios efectivos** (`effectiveSilences`) = silencios + todo lo que queda fuera de las zonas. Sin zonas o con ellas apagadas, solo los silencios | Mismas rampas (SILENCE_TAU, ~18 ms) y el silencio gana dentro de una zona sin código extra; reproductor y archivo exportado suenan igual |
+| Z3 | El modo solo decide qué crea el arrastre (Shift: lo otro); las zonas que existan se aplican siempre, salvo con «Zonas apagadas» | Pedido. Apagar sin borrar sirve para comparar |
+| Z4 | Silencios y zonas se mueven (centro) y se redimensionan (bordes, mínimo 0,1 s); un clic sin arrastrar salta a ese momento | Pedido: antes los silencios solo se creaban y borraban |
+| Z5 | Clic sobre el video = reproducir/pausar tras 250 ms; dos clics en ese tiempo = pantalla completa sin tocar la reproducción. En el video flotante, mover más de 5 px es arrastrar y no reproduce | Pedido. El doble clic no para y arranca el audio |

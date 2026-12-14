@@ -22,7 +22,13 @@ Cómo se usa la aplicación una vez instalada. Para instalarla y arrancarla, mir
    - **▶** reproducir o pausar (o la barra espaciadora), y **⏮** volver al inicio.
    - **M** para silenciar una pista y **S** para escuchar solo esa (puedes combinar varias S). También el control de volumen de cada pista (hasta +12 dB, ver [Subir el volumen](#subir-el-volumen-de-una-pista)) y el volumen general.
    - **Clic** sobre una onda para saltar a ese momento.
-   - **Arrastrar** sobre una onda para programar un silencio en esa pista. También puedes escribir los tiempos en "Silencios programados"; el botón *Ahora* pone el momento actual. La × de cada silencio lo quita.
+   - **Arrastrar** sobre una onda para programar un silencio en esa pista. También puedes escribir los tiempos en "Silencios y zonas activas"; el botón *Ahora* pone el momento actual. La × de cada silencio lo quita.
+   - **Zonas activas** (lo contrario): tramos donde la pista **sí** suena; fuera de ellos queda en silencio. Ejemplo: en la guitarra solista marca solo los solos.
+     - El botón abajo a la izquierda de cada pista cambia lo que crea el arrastre: **Silencios** o **Zonas activas**. Con **Shift + arrastrar** creas lo otro.
+     - Las zonas se ven en verde y lo de fuera, atenuado. Si una pista no tiene zonas, suena completa. Un silencio dentro de una zona gana.
+     - **Zonas encendidas / apagadas** (aparece cuando la pista tiene zonas): las apaga sin borrarlas; la pista suena completa. Se guarda con la mezcla.
+     - Silencios y zonas: **arrastra** el centro para moverlos, los **bordes** para cambiar su tamaño, **×** para quitarlos; un clic sin arrastrar salta a ese momento. Entran y salen con un fundido de unos 18 ms (sin clics).
+     - Se guardan con la canción, en las mezclas guardadas y en lo que exportas. «Mantener mi mezcla en la siguiente» no las copia.
    - Teclas **1** a **9** para silenciar cada pista e **Inicio** para volver al principio.
 7. **No hay botón de guardar**: todo se guarda solo. Arriba a la derecha verás "Guardando…" y luego "Guardado". La próxima vez que abras la canción estará igual que la dejaste.
 8. El botón **⬇** de cada pista la descarga en FLAC (por ejemplo `Mi canción - Voz.flac`).
