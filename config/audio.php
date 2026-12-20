@@ -83,22 +83,15 @@ return [
         ],
     ],
 
-    // Afinación y transposición (tools/afinacion/afinacion.py). Usa el Python del
-    // motor de acordes (librosa + pyrubberband) y el programa rubberband de
-    // tools/afinacion/bin (o RUBBERBAND_BIN). Sin rubberband usa librosa (peor calidad).
-    'pitch' => [
-        'python' => env('PITCH_PYTHON') ?: null, // vacío = el de CHORDS_PYTHON
-        'script' => env('PITCH_SCRIPT') ?: 'tools/afinacion/afinacion.py',
-        'rubberband' => env('RUBBERBAND_BIN') ?: 'tools/afinacion/bin/rubberband.exe',
-        'timeout' => (int) env('PITCH_TIMEOUT', 1800),
-        'stall_timeout' => (int) env('PITCH_STALL_TIMEOUT', 180),
-        // Rango permitido y desde dónde se avisa de que la calidad baja (sobre todo en voces).
-        'max_semitones' => 12,
-        'warn_semitones' => 4,
+    // Afinación de referencia (tools/afinacion/afinacion.py, con el Python del
+    // motor de acordes). El cambio de tono se hace en el navegador (SoundTouch).
+    'tuning' => [
+        'python' => env('TUNING_PYTHON') ?: null, // vacío = el de CHORDS_PYTHON
+        'script' => env('TUNING_SCRIPT') ?: 'tools/afinacion/afinacion.py',
+        'timeout' => (int) env('TUNING_TIMEOUT', 600),
+        'stall_timeout' => (int) env('TUNING_STALL_TIMEOUT', 180),
         // ±cents para considerar la canción "en 440".
         'in_tune_cents' => 5,
-        // Versiones transpuestas que se guardan por canción (las más antiguas se borran).
-        'cache_versions' => (int) env('PITCH_CACHE_VERSIONS', 3),
     ],
 
     // Motor de descargas de YouTube (tools/youtube, con su propio .venv: yt-dlp + Deno).

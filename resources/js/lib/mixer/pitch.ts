@@ -10,30 +10,14 @@ export interface Tuning {
     in_tune: boolean;
 }
 
-export type PitchStatus = 'pending' | 'processing' | 'ready' | 'failed' | 'canceled' | null;
+export type TuningStatus = 'pending' | 'processing' | 'ready' | 'failed' | 'canceled' | null;
 
-/** Estado del cambio de tono (Song::pitchState en el servidor). */
-export interface PitchState {
-    tuning: Tuning | null;
-    /** Lo último que se pidió (puede estar procesándose). */
-    semitones: number;
-    fix: boolean;
-    stems: string[];
-    available_stems: string[];
-    action: 'detect' | 'transpose' | null;
-    status: PitchStatus;
+/** Afinación de la canción y estado de su medición (Song::tuningState en el servidor). */
+export interface TuningState {
+    detected: Tuning | null;
+    status: TuningStatus;
     progress: number | null;
     error: string | null;
-    /** La versión que está sonando (null = tono original). */
-    version: string | null;
-    active_semitones: number;
-    active_fix: boolean;
-    /** "+2st_440" */
-    label: string | null;
-    verify_cents: number | null;
-    rubberband: boolean;
-    max_semitones: number;
-    warn_semitones: number;
     in_tune_cents: number;
 }
 
@@ -145,33 +129,25 @@ export function formatSemitones(n: number): string {
     return n > 0 ? `+${n}` : n < 0 ? `−${-n}` : '0';
 }
 
-export const pitchBusy = (s: PitchState) => s.status === 'pending' || s.status === 'processing';
+export const tuningBusy = (s: TuningState) => s.status === 'pending' || s.status === 'processing';
 
 function errorMessage(e: unknown, fallback: string): string {
     if (axios.isAxiosError(e)) {
-        const data = e.response?.data as { message?: string; errors?: Record<string, string[]> } | undefined;
-        const first = data?.errors ? Object.values(data.errors)[0]?.[0] : undefined;
-        return first ?? data?.message ?? fallback;
+        const data = e.response?.data as { message?: string } | undefined;
+        return data?.message ?? fallback;
     }
     return fallback;
 }
 
 const POLL_MS = 2000;
 
-interface PitchResponse {
-    pitch: PitchState;
-    urls: Record<number, string>;
-}
-
 /**
- * Afinación y tono de la canción. Consulta el avance cada 2 s solo mientras
- * hay un trabajo en cola o en marcha. `urls` son las de las pistas que deben
- * sonar (las transpuestas si hay un cambio de tono activo).
+ * Afinación de la canción. Medirla va en segundo plano: se consulta el avance
+ * cada 2 s solo mientras está en cola o en marcha.
  */
-export function usePitch(songId: number, initial: PitchState, initialUrls: Record<number, string>) {
+export function useTuning(songId: number, initial: TuningState) {
     const [state, setState] = useState(initial);
-    const [urls, setUrls] = useState(initialUrls);
-    const busy = pitchBusy(state);
+    const busy = tuningBusy(state);
     const alive = useRef(true);
 
     useEffect(() => {
@@ -181,44 +157,31 @@ export function usePitch(songId: number, initial: PitchState, initialUrls: Recor
         };
     }, []);
 
-    const take = useCallback((r: PitchResponse) => {
-        if (!alive.current) return;
-        setState(r.pitch);
-        setUrls((prev) => (JSON.stringify(prev) === JSON.stringify(r.urls) ? prev : r.urls));
-    }, []);
-
     useEffect(() => {
         if (!busy) return;
         const id = window.setInterval(async () => {
             try {
-                const { data } = await axios.get<PitchResponse>(route('songs.pitch.show', songId));
-                take(data);
+                const { data } = await axios.get<{ tuning: TuningState }>(route('songs.tuning.show', songId));
+                if (alive.current) setState(data.tuning);
             } catch {
                 // se reintenta en la siguiente vuelta
             }
         }, POLL_MS);
         return () => window.clearInterval(id);
-    }, [busy, songId, take]);
+    }, [busy, songId]);
 
-    const call = useCallback(
-        async (fn: () => Promise<{ data: PitchResponse }>, fallback: string): Promise<string | null> => {
-            try {
-                take((await fn()).data);
-                return null;
-            } catch (e) {
-                return errorMessage(e, fallback);
-            }
-        },
-        [take],
-    );
+    const call = useCallback(async (url: string, fallback: string): Promise<string | null> => {
+        try {
+            const { data } = await axios.post<{ tuning: TuningState }>(url);
+            if (alive.current) setState(data.tuning);
+            return null;
+        } catch (e) {
+            return errorMessage(e, fallback);
+        }
+    }, []);
 
-    const detect = useCallback(() => call(() => axios.post(route('songs.pitch.detect', songId)), 'No se pudo medir la afinación.'), [call, songId]);
-    const apply = useCallback(
-        (semitones: number, fix: boolean, stems: string[]) =>
-            call(() => axios.post(route('songs.pitch.apply', songId), { semitones, fix, stems }), 'No se pudo cambiar el tono.'),
-        [call, songId],
-    );
-    const cancel = useCallback(() => call(() => axios.post(route('songs.pitch.cancel', songId)), 'No se pudo cancelar.'), [call, songId]);
+    const detect = useCallback(() => call(route('songs.tuning.detect', songId), 'No se pudo medir la afinación.'), [call, songId]);
+    const cancel = useCallback(() => call(route('songs.tuning.cancel', songId), 'No se pudo cancelar.'), [call, songId]);
 
-    return { state, urls, busy, detect, apply, cancel };
+    return { state, busy, detect, cancel };
 }

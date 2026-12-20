@@ -47,31 +47,23 @@ Cómo se usa la aplicación una vez instalada. Para instalarla y arrancarla, mir
 
 ### Afinación y cambio de tono
 
-1. En el mezclador pulsa **Tono** (arriba a la derecha, junto al título). Se abre un panel lateral.
-2. **Lo detectado:**
-   - la tonalidad original (la del motor de acordes);
-   - la **referencia detectada**, por ejemplo «443,2 Hz, +12 cents», con su confianza.
-   - Si está dentro de ±5 cents, dice «en 440».
-   - Si aún no se midió, pulsa **Detectar afinación** (tarda alrededor de un minuto, en segundo plano).
-3. **Semitonos:** de −12 a +12, con − / + o la barra. Debajo aparece la **tonalidad nueva**. A partir de ±4 semitonos avisa que la calidad baja, sobre todo en la voz.
-4. **Corregir a 440:**
-   - ajusta la afinación junto con los semitonos, en un solo paso (no se procesa dos veces);
-   - si la afinación no se midió, se mide antes;
-   - al terminar se vuelve a medir y se muestra la **verificación** (debe quedar dentro de ±3 cents).
-5. **Pistas que cambian de tono:** por defecto todas menos la **batería**, que suena artificial transpuesta. Puedes marcar o desmarcar cualquiera. Las demás quedan igual y todas siguen sincronizadas.
-6. **Aplicar:**
-   - se procesa en segundo plano, en la ventana «ACORDES» de `iniciar.bat`; tarda alrededor de la mitad de la duración de la canción;
-   - puedes seguir usando el mezclador mientras tanto;
-   - al terminar, las pistas se cambian solas por las transpuestas, sin perder el punto donde estabas;
-   - el botón muestra el cambio activo, por ejemplo «Tono +2 · 440».
-7. **Volver al tono original:** pon 0 semitonos, apaga «Corregir a 440» y pulsa el botón. Es instantáneo. Volver a un tono ya calculado también es instantáneo (se guardan los 3 últimos).
-8. **Acordes y tonalidad:**
-   - se muestran transpuestos sin volver a analizar (B5-A5-G5 con +2 pasa a C#5-B5-A5);
-   - si corriges un acorde mientras hay un cambio activo, escríbelo como lo ves: se guarda en el tono original.
-9. **Medio tono abajo (Eb):** la afinación solo ve ±50 cents, así que una canción tocada medio tono abajo aparece «en 440» pero en otra tonalidad. Si la tonalidad o la mayoría de los acordes caen en Eb, Ab, Bb, Db o Gb, aparece el aviso con un atajo **+1 semitono**.
-10. **Descargar WAV:** con un cambio activo, baja un ZIP con la mezcla y cada pista en WAV de 24 bits (por ejemplo `Mi_cancion_+2st_440.wav` y `Mi_cancion_+2st_440_vocals.wav`).
-11. Silencios, zonas, corte del final, **Exportar mezcla** y la reproducción continua siguen funcionando igual con el tono nuevo. «Comparar con el original» sigue sonando en el tono original.
-12. Si vuelves a separar la canción o divides la guitarra, el cambio de tono se descarta (las pistas cambiaron) y hay que aplicarlo de nuevo.
+1. En el mezclador pulsa **Tono** (arriba, junto al título). El panel se abre en la página, encima de las pistas, para que puedas moverlo **mientras suena**. Vuelve a pulsar **Tono** o la ✕ para cerrarlo.
+2. **Semitonos:** de −12 a +12, con la barra o con − / +. **Ajuste fino:** de −50 a +50 cents.
+   - Se aplica **al instante** sobre la canción completa, **sin cambiar la velocidad** y sin cortes: el tono se desliza al nuevo valor.
+   - Más allá de ±4 semitonos avisa que la calidad baja, sobre todo en la voz.
+3. **Corregir a 440:** fija el ajuste fino para que la canción quede en A4 = 440 Hz (por ejemplo, si está en 443,2 Hz, +12 cents, pone −12 cents).
+   - Si la afinación aún no se midió, la mide primero (alrededor de un minuto, en la ventana «ACORDES» de `iniciar.bat`) y corrige sola al terminar.
+4. **Reset:** vuelve al tono original (0 semitonos y 0 cents).
+5. **Lo que se muestra:**
+   - la **tonalidad** original y la nueva (por ejemplo «A menor → B menor» con +2);
+   - la **referencia** medida, por ejemplo «443,2 Hz, +12 cents», con su confianza; dentro de ±5 cents dice «en 440». **Medir afinación** / **Volver a medir** la mide de nuevo.
+6. **Acordes:** la fila de acordes, el acorde actual, el zoom y la hoja se muestran en el tono nuevo. Si corriges un acorde con el tono cambiado, escríbelo como lo ves: se guarda en el tono original.
+7. **Medio tono abajo (Eb):** la afinación solo ve ±50 cents, así que una canción tocada medio tono abajo aparece «en 440» pero en otra tonalidad. Si la tonalidad o la mayoría de los acordes caen en Eb, Ab, Bb, Db o Gb, aparece el aviso con un atajo **+1 semitono**.
+8. **No se guarda:** al volver a abrir la canción (o pasar a la siguiente de la lista) suena en su tono original.
+9. **Exportar mezcla** incluye el cambio de tono (la barra de progreso va hasta la mitad al mezclar y la otra mitad al cambiar el tono).
+10. **Detalles:**
+    - Con el panel abierto o el tono cambiado, el audio sale unos 0,27 s más tarde; el video se corrige solo. Al abrir el panel mientras suena se oye un fundido corto (una vez).
+    - Necesita abrir la app con **https** o desde **localhost** (lo exige el navegador para este efecto). Si no, el panel muestra el aviso.
 
 ### Acordes
 

@@ -3,9 +3,8 @@
 namespace App\Models;
 
 use App\Jobs\AnalyzeChords;
+use App\Jobs\DetectTuning;
 use App\Jobs\SplitGuitars;
-use App\Jobs\TransposeSong;
-use App\Services\PitchEngine;
 use Database\Factories\SongFactory;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -116,15 +115,9 @@ class Song extends Model
         'tuning_cents',
         'tuning_hz',
         'tuning_confidence',
-        'pitch_semitones',
-        'pitch_fix',
-        'pitch_stems',
-        'pitch_action',
-        'pitch_status',
-        'pitch_error',
-        'pitch_version',
-        'pitch_verify_cents',
-        'pitch_pid',
+        'tuning_status',
+        'tuning_error',
+        'tuning_pid',
     ];
 
     /** El log puede ser largo: solo se envía cuando se pide expresamente. */
@@ -157,11 +150,7 @@ class Song extends Model
             'tuning_cents' => 'float',
             'tuning_hz' => 'float',
             'tuning_confidence' => 'float',
-            'pitch_semitones' => 'integer',
-            'pitch_fix' => 'boolean',
-            'pitch_stems' => 'array',
-            'pitch_verify_cents' => 'float',
-            'pitch_pid' => 'integer',
+            'tuning_pid' => 'integer',
         ];
     }
 
@@ -225,48 +214,33 @@ class Song extends Model
     }
 
     /** ¿Tiene pistas separadas listas? */
-    public function pitchBusy(): bool
+    public function tuningBusy(): bool
     {
-        return in_array($this->pitch_status, [self::STATUS_PENDING, self::STATUS_PROCESSING], true);
+        return in_array($this->tuning_status, [self::STATUS_PENDING, self::STATUS_PROCESSING], true);
     }
 
     /**
-     * Afinación y tono para el mezclador: lo detectado, lo pedido, el estado
-     * del trabajo y la versión que está sonando (null = tono original).
+     * Afinación de referencia para el mezclador: lo detectado y el estado de
+     * la medición. El cambio de tono es del navegador y no se guarda.
      *
      * @return array<string, mixed>
      */
-    public function pitchState(): array
+    public function tuningState(): array
     {
-        $engine = app(PitchEngine::class);
-        $version = $this->pitch_version;
-        $inTune = (float) config('audio.pitch.in_tune_cents', 5);
+        $inTune = (float) config('audio.tuning.in_tune_cents', 5);
 
         return [
-            'tuning' => $this->tuning_cents === null ? null : [
+            'detected' => $this->tuning_cents === null ? null : [
                 'cents' => (float) $this->tuning_cents,
                 'hz' => (float) $this->tuning_hz,
                 'confidence' => $this->tuning_confidence !== null ? (float) $this->tuning_confidence : null,
                 'in_tune' => abs((float) $this->tuning_cents) <= $inTune,
             ],
-            'semitones' => (int) $this->pitch_semitones,
-            'fix' => (bool) $this->pitch_fix,
-            'stems' => $this->pitch_stems ?? $engine->defaultStems($this),
-            'available_stems' => $engine->stems($this),
-            'action' => $this->pitch_action,
-            'status' => $this->pitch_status,
-            'progress' => $this->pitch_status === self::STATUS_PROCESSING
-                ? (int) Cache::get(TransposeSong::progressKey($this->id), 0)
+            'status' => $this->tuning_status,
+            'progress' => $this->tuning_status === self::STATUS_PROCESSING
+                ? (int) Cache::get(DetectTuning::progressKey($this->id), 0)
                 : null,
-            'error' => $this->pitch_error,
-            'version' => $version,
-            'active_semitones' => PitchEngine::semitonesOf($version),
-            'active_fix' => $version !== null && str_contains($version, '_440'),
-            'label' => $version !== null ? PitchEngine::label($version) : null,
-            'verify_cents' => $this->pitch_verify_cents !== null ? (float) $this->pitch_verify_cents : null,
-            'rubberband' => $engine->rubberband() !== null,
-            'max_semitones' => (int) config('audio.pitch.max_semitones', 12),
-            'warn_semitones' => (int) config('audio.pitch.warn_semitones', 4),
+            'error' => $this->tuning_error,
             'in_tune_cents' => $inTune,
         ];
     }

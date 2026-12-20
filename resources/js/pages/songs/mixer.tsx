@@ -7,7 +7,7 @@ import { activeCut, EndCutControls, EndCutMarker, EndCutShade, type SongEnd } fr
 import { ExportDialog, type ExportProgress, type ExportRequest } from '@/components/mixer/export-dialog';
 import { GuitarSplit, type GuitarInfo } from '@/components/mixer/guitar-split';
 import { MixesPanel, type MixExportFile, type MixSettings, type SavedMix } from '@/components/mixer/mixes-panel';
-import { PitchButton, PitchPanel } from '@/components/mixer/pitch-panel';
+import { PitchButton, PitchPanel, type Pitch } from '@/components/mixer/pitch-panel';
 import { ContinuousControls, PlaylistDrawer } from '@/components/mixer/playlist-panel';
 import { TrackLane } from '@/components/mixer/track-lane';
 import { VideoPanel, type SongVideo } from '@/components/mixer/video-panel';
@@ -50,7 +50,8 @@ import {
     type PlanInput,
 } from '@/lib/mixer/export';
 import { SLIDER_MAX, sliderToVolume, volumeLabel, volumeToSlider } from '@/lib/mixer/limiter';
-import { formatSemitones, transposeChord, transposeKey, usePitch, type PitchState } from '@/lib/mixer/pitch';
+import { formatCents, transposeChord, transposeKey, useTuning, type TuningState } from '@/lib/mixer/pitch';
+import { centsToFix440, pitchRatio, shiftChannels } from '@/lib/mixer/pitch-shift';
 import { clamp, fmt, fmtR, parseTime } from '@/lib/mixer/time';
 import { useAutosave, type SaveStatus } from '@/lib/mixer/use-autosave';
 import { useContinuous } from '@/lib/mixer/use-continuous';
@@ -119,8 +120,8 @@ interface Props {
     video: SongVideo | null;
     /** Corte del final (todas las pistas): dónde termina y el fundido de salida. */
     end: SongEnd;
-    /** Afinación detectada y cambio de tono (las URLs de las pistas ya apuntan a la versión que suena). */
-    pitch: PitchState;
+    /** Afinación detectada (el cambio de tono es en tiempo real y no se guarda). */
+    tuning: TuningState;
 }
 
 let nextKey = 1;
@@ -147,7 +148,7 @@ export default function Mixer({
     playlist,
     video,
     end: savedEnd,
-    pitch: initialPitch,
+    tuning: initialTuning,
 }: Props) {
     const breadcrumbs: BreadcrumbItem[] = [
         { title: 'Canciones', href: '/songs' },
@@ -203,13 +204,13 @@ export default function Mixer({
 
     // ----- Acordes -----
     const { chords, analysis, editChord, reanalyze, cancel: cancelChords, pendingSince } = useChords(song.id, initialChords, initialAnalysis);
-    // ----- Tono: con un cambio activo, los acordes y la tonalidad se muestran transpuestos (sin volver a analizar) -----
-    const pitch = usePitch(song.id, initialPitch, Object.fromEntries(tracks.map((t) => [t.id, t.url])));
-    const pitchStateRef = useRef(pitch.state);
-    pitchStateRef.current = pitch.state;
-    /** URL con la que está cargada cada pista en el motor. */
-    const urlsRef = useRef<Record<number, string>>(Object.fromEntries(tracks.map((t) => [t.id, t.url])));
-    const shift = pitch.state.version !== null ? pitch.state.active_semitones : 0;
+    // ----- Tono: en tiempo real sobre la canción completa (no se guarda); acordes y tonalidad se muestran transpuestos -----
+    const tuning = useTuning(song.id, initialTuning);
+    const [pitch, setPitch] = useState<Pitch>({ semitones: 0, cents: 0 });
+    const [pitchOpen, setPitchOpen] = useState(false);
+    const [pitchError, setPitchError] = useState<string | null>(null);
+    const [fixPending, setFixPending] = useState(false);
+    const shift = pitch.semitones;
     const shownChords = useMemo(() => (shift ? chords.map((c) => ({ ...c, chord: transposeChord(c.chord, shift) })) : chords), [chords, shift]);
     const shownAnalysis = useMemo(
         () => (shift && analysis.key ? { ...analysis, key: transposeKey(analysis.key, shift) } : analysis),
@@ -349,13 +350,12 @@ export default function Mixer({
         try {
             const buf = await loadTrack(
                 engine.ctx,
-                pitch.urls[originalTrack.id] ?? originalTrack.url,
+                originalTrack.url,
                 (loaded, total) =>
                     setLoadProgress((p) => ({ ...p, [originalTrack.id]: Math.round((loaded / (total ?? originalTrack.size ?? loaded)) * 100) })),
                 new AbortController().signal,
             );
             if (engineRef.current !== engine) return;
-            urlsRef.current[originalTrack.id] = pitch.urls[originalTrack.id] ?? originalTrack.url;
             engine.addTrack(originalTrack.id, buf);
             if (!originalTrack.peaks) setEnvelopes((prev) => ({ ...prev, [originalTrack.id]: computeEnvelope(buf, engine.duration) }));
             setLoadedIds((prev) => new Set(prev).add(originalTrack.id));
@@ -417,8 +417,25 @@ export default function Mixer({
         exportAbort.current = abort;
         setExportProgress({ phase: 'render', pct: 0 });
         try {
-            const rendered = await renderMix(plan, buffers, (pct) => setExportProgress({ phase: 'render', pct }), abort.signal);
-            const channels = [rendered.getChannelData(0), rendered.getChannelData(1)];
+            // Con cambio de tono, la mitad de la barra es mezclar y la otra mitad, cambiar el tono.
+            const ratio = pitchRatio(pitch.semitones, pitch.cents);
+            const half = ratio !== 1 ? 0.5 : 1;
+            const rendered = await renderMix(
+                plan,
+                buffers,
+                (pct) => setExportProgress({ phase: 'render', pct: Math.round(pct * half) }),
+                abort.signal,
+            );
+            let channels = [rendered.getChannelData(0), rendered.getChannelData(1)];
+            if (ratio !== 1) {
+                channels = await shiftChannels(
+                    channels,
+                    rendered.sampleRate,
+                    ratio,
+                    (f) => setExportProgress({ phase: 'render', pct: 50 + Math.round(f * 50) }),
+                    abort.signal,
+                );
+            }
             const limited = applyBoostLimiter(plan, channels, rendered.sampleRate);
             const gain = antiClipGain(peakOf(channels));
             const wav = encodeWav(channels, rendered.sampleRate, gain);
@@ -722,62 +739,36 @@ export default function Mixer({
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [song.id]);
 
-    // ----- Cambio de tono: al terminar, se cambian las pistas por las transpuestas (sin perder la posición) -----
-    const [pitchOpen, setPitchOpen] = useState(false);
-    const [swapping, setSwapping] = useState<number | null>(null);
-    const loadedRef = useRef(loadedIds);
-    loadedRef.current = loadedIds;
-    const pitchUrls = pitch.urls;
+    // ----- Cambio de tono: se aplica al instante (SoundTouch se desliza al nuevo tono, sin cortes) -----
     useEffect(() => {
         const engine = engineRef.current;
         if (!engine || !ready) return;
-        const changed = tracks.filter((t) => loadedRef.current.has(t.id) && pitchUrls[t.id] && pitchUrls[t.id] !== urlsRef.current[t.id]);
-        if (!changed.length) return;
-        let cancelled = false;
-        const abort = new AbortController();
-        (async () => {
-            setSwapping(0);
-            try {
-                const got = new Map<number, AudioBuffer>();
-                for (const [i, t] of changed.entries()) {
-                    const buf = await loadTrack(
-                        engine.ctx,
-                        pitchUrls[t.id],
-                        (loaded, total) => setSwapping(Math.round(((i + loaded / (total ?? t.size ?? loaded)) / changed.length) * 100)),
-                        abort.signal,
-                    );
-                    got.set(t.id, buf);
-                }
-                if (cancelled || engineRef.current !== engine) return;
-                engine.replaceBuffers(got);
-                for (const t of changed) urlsRef.current[t.id] = pitchUrls[t.id];
-                setDuration(engine.duration);
-                updateTimeUI(engine.now());
-                const s = pitchStateRef.current;
-                setMessage(
-                    s.version === null
-                        ? 'Volvió al tono original.'
-                        : `Tono cambiado: ${formatSemitones(s.active_semitones)} semitonos${s.active_fix ? ', corregido a 440' : ''}.`,
-                );
-            } catch (e) {
-                if (!cancelled) setMessage('No se pudieron cargar las pistas con el tono nuevo: ' + (e instanceof Error ? e.message : String(e)));
-            } finally {
-                if (!cancelled) setSwapping(null);
-            }
-        })();
-        return () => {
-            cancelled = true;
-            abort.abort();
-        };
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [pitchUrls, ready]);
-    const applyPitch = async (semitones: number, fix: boolean, chosen: string[]) => {
-        const err = await pitch.apply(semitones, fix, chosen);
-        setMessage(
-            err ?? (semitones === 0 && !fix ? 'Volviendo al tono original…' : 'Cambiando el tono. Puedes seguir usando el mezclador mientras tanto.'),
-        );
+        void engine.setPitch(pitch.semitones, pitch.cents, pitchOpen).then(setPitchError);
+    }, [pitch, pitchOpen, ready]);
+
+    /** «Corregir a 440»: con la afinación medida, fija los cents al instante; si no, la mide y corrige al terminar. */
+    const fixTo440 = async () => {
+        const detected = tuning.state.detected;
+        if (detected) {
+            const cents = centsToFix440(detected.cents);
+            setPitch((p) => ({ ...p, cents }));
+            setMessage(`Corregido a 440: ajuste fino ${cents === 0 ? '0 (ya estaba en 440)' : formatCents(cents)}.`);
+            return;
+        }
+        const err = await tuning.detect();
+        if (err) return setMessage(err);
+        setFixPending(true);
+        setMessage('Midiendo la afinación (alrededor de un minuto); se corrige sola al terminar.');
     };
-    const stemLabels = useMemo(() => Object.fromEntries(tracks.map((t) => [t.stem, t.label])), [tracks]);
+    useEffect(() => {
+        if (!fixPending || tuning.busy) return;
+        setFixPending(false);
+        const detected = tuning.state.detected;
+        if (tuning.state.status !== 'ready' || !detected) return;
+        const cents = centsToFix440(detected.cents);
+        setPitch((p) => ({ ...p, cents }));
+        setMessage(`Corregido a 440: ajuste fino ${cents === 0 ? '0 (ya estaba en 440)' : formatCents(cents)}.`);
+    }, [fixPending, tuning.busy, tuning.state]);
 
     // ----- Video de YouTube: sigue al reloj del audio -----
     const onVideoElement = useCallback((el: HTMLVideoElement | null) => {
@@ -789,7 +780,8 @@ export default function Mixer({
         if (videoSync.current?.video !== el) {
             videoSync.current = new VideoSync(el, () => {
                 const ctx = engineRef.current?.ctx;
-                return ctx ? (ctx.outputLatency || 0) + (ctx.baseLatency || 0) : 0;
+                // + el retardo del cambio de tono (SoundTouch), si está activo.
+                return ctx ? (ctx.outputLatency || 0) + (ctx.baseLatency || 0) + (engineRef.current?.pitchLatency ?? 0) : 0;
             });
         }
         if (engine) videoSync.current.update(engine.now(), engine.playing);
@@ -1056,7 +1048,7 @@ export default function Mixer({
                             silencia la pista y <strong>S</strong> deja sonar solo esa.
                         </p>
                         <div className="ml-auto flex items-center gap-1">
-                            <PitchButton state={pitch.state} onClick={() => setPitchOpen(true)} />
+                            <PitchButton pitch={pitch} open={pitchOpen} onClick={() => setPitchOpen((o) => !o)} />
                             {hasStems && originalTrack && (
                                 <Button variant="ghost" size="sm" onClick={() => void toggleOriginal()} aria-pressed={showOriginal}>
                                     {showOriginal ? <EyeOff /> : <Eye />} {showOriginal ? 'Ocultar original' : 'Comparar con el original'}
@@ -1070,19 +1062,24 @@ export default function Mixer({
                         </div>
                     </div>
 
-                    <PitchPanel
-                        songId={song.id}
-                        open={pitchOpen}
-                        onOpenChange={setPitchOpen}
-                        state={pitch.state}
-                        stemLabels={stemLabels}
-                        originalKey={analysis.key}
-                        chords={chords}
-                        swapping={swapping}
-                        onApply={(s, f, st) => void applyPitch(s, f, st)}
-                        onDetect={async () => setMessage((await pitch.detect()) ?? 'Midiendo la afinación…')}
-                        onCancel={async () => setMessage((await pitch.cancel()) ?? 'Se canceló el cambio de tono.')}
-                    />
+                    {pitchOpen && (
+                        <PitchPanel
+                            pitch={pitch}
+                            onChange={setPitch}
+                            tuning={tuning.state}
+                            originalKey={analysis.key}
+                            chords={chords}
+                            fixPending={fixPending}
+                            onFix={() => void fixTo440()}
+                            onDetect={async () => setMessage((await tuning.detect()) ?? 'Midiendo la afinación (alrededor de un minuto)…')}
+                            onCancel={async () => {
+                                setFixPending(false);
+                                setMessage((await tuning.cancel()) ?? 'Se canceló la medición de la afinación.');
+                            }}
+                            onClose={() => setPitchOpen(false)}
+                            error={pitchError}
+                        />
+                    )}
 
                     <PlaylistDrawer
                         open={listOpen}

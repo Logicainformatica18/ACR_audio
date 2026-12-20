@@ -86,7 +86,7 @@ El instalador hace todo esto, en orden:
 4. Ejecuta `composer install`, `npm install` y `npm run build`.
 5. Crea los **tres entornos de Python**, cada uno en su carpeta:
    - `tools\separador`: torch y torchaudio (de `https://download.pytorch.org/whl/cu128` si hay GPU NVIDIA, o la versión para procesador si no), luego audio-separator, y descarga el modelo `htdemucs_6s`.
-   - `tools\acordes`: torch, librosa, pyrubberband y los modelos BTC; además descarga **rubberband** (cambio de tono) en `tools\afinacion\bin`.
+   - `tools\acordes`: torch, librosa y los modelos BTC (también lo usa la detección de la afinación, `tools\afinacion`).
    - `tools\youtube`: yt-dlp y Deno.
 6. Crea las tablas (`php artisan migrate`; si la base de datos no existe, la crea) y el **usuario demo**.
 7. Muestra un **resumen** de lo instalado y de lo que falta hacer a mano.
@@ -144,9 +144,6 @@ tools\acordes\.venv\Scripts\python.exe -m pip install torch==2.11.0 --index-url 
 #    (sin GPU: --index-url https://download.pytorch.org/whl/cpu)
 tools\acordes\.venv\Scripts\python.exe -m pip install -r tools\acordes\requirements.txt
 tools\acordes\.venv\Scripts\python.exe tools\acordes\descargar_modelos.py
-#    Cambio de tono: descarga rubberband-4.0.0-gpl-executable-windows.zip de
-#    https://breakfastquay.com/rubberband/ y copia su contenido en tools\afinacion\bin
-#    (macOS: brew install rubberband · Linux: apt install rubberband-cli; ver tools\afinacion\README.md)
 
 # 5) Motor de YouTube (tools\youtube)
 py -3.12 -m venv tools\youtube\.venv
@@ -231,8 +228,8 @@ En ese caso, `instalar.bat` no instala `tools\separador`.
 | `CHORDS_PYTHON`, `CHORDS_SCRIPT`, `CHORDS_MODELS_DIR` | Python, script y modelos del motor de acordes | Vacías = los de `tools\acordes` |
 | `CHORDS_MODEL` | `btc-large` (reconoce 7, maj7, m7, dim, sus…) o `btc-majmin` (solo mayor y menor) | `btc-large` |
 | `CHORDS_TIMEOUT` / `CHORDS_STALL_TIMEOUT` | Segundos máximos por canción / sin salida nueva | `900` / `300` |
-| `PITCH_PYTHON`, `PITCH_SCRIPT`, `RUBBERBAND_BIN` | Python y script del cambio de tono, y el programa rubberband | Vacías = el Python de acordes, `tools\afinacion\afinacion.py` y `tools\afinacion\bin\rubberband.exe` |
-| `PITCH_TIMEOUT` / `PITCH_STALL_TIMEOUT` / `PITCH_CACHE_VERSIONS` | Segundos máximos / sin avance, y versiones transpuestas guardadas por canción | `1800` / `180` / `3` |
+| `TUNING_PYTHON`, `TUNING_SCRIPT` | Python y script de la detección de la afinación (el cambio de tono es en el navegador) | Vacías = el Python de acordes y `tools\afinacion\afinacion.py` |
+| `TUNING_TIMEOUT` / `TUNING_STALL_TIMEOUT` | Segundos máximos / sin avance al medir la afinación | `600` / `180` |
 | `YOUTUBE_PYTHON`, `YOUTUBE_SCRIPT` | Python y script del motor de YouTube | Vacías = los de `tools\youtube` |
 | `YOUTUBE_TIMEOUT` / `YOUTUBE_STALL_TIMEOUT` | Segundos máximos por descarga / sin avance | `1800` / `180` |
 | `YOUTUBE_DELAY` / `YOUTUBE_MAX_BATCH` | Segundos de espera entre descargas / videos máximos por importación | `8` / `1000` |
@@ -407,7 +404,7 @@ iniciar.bat          Arranca los 3 trabajadores de la cola
 | `php artisan usuario:crear` | Crear un usuario |
 | `php artisan test` · `npm run test:js` | Tests automáticos. Usan una base temporal en memoria: no tocan tus datos |
 | `tools\separador\.venv\Scripts\python.exe -m unittest discover -s tools\separador\tests` | Tests del motor: los modelos de guitarra cargan completos (ejecútalo tras actualizar audio-separator) y la medición de volumen contra EBU Tech 3341 |
-| `tools\acordes\.venv\Scripts\python.exe -m unittest discover -s tools\afinacion\tests` | Tests del cambio de tono: detección con tonos de 440 y 446 Hz, La +3 semitonos = Do (523,25 Hz) y pistas con la misma cantidad de muestras |
+| `tools\acordes\.venv\Scripts\python.exe -m unittest discover -s tools\afinacion\tests` | Tests de la afinación: detección con tonos de 440 y 446 Hz, la corrección deja 446 Hz en 440 y la batería no se usa |
 | `php artisan acordes:analizar` | Encolar los acordes de las canciones que no los tienen (`--todas`: todas) |
 | `php artisan ondas:calcular` | Precalcular las formas de onda que falten |
 | `php artisan youtube:actualizar` | Actualizar yt-dlp y Deno |

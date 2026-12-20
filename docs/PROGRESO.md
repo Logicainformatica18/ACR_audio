@@ -564,22 +564,35 @@ Y un cuarto fallo, encontrado al probar: **el bucle de `iniciar.bat` nunca reini
 
 ## Afinación y cambio de tono ✅
 
-- `tools/afinacion/afinacion.py` usa el Python de acordes, con pyrubberband y rubberband 4.0.0 en `tools/afinacion/bin`. Tiene tres acciones:
-  - **detectar**: `estimate_tuning` y `pyin` sobre notas estables del bajo, las guitarras, el piano y otros;
-  - **transponer**: un solo paso por pista (semitonos − cents/100), rubberband R3 con `--formant` en la voz y respaldo de librosa, pistas en paralelo con la misma cantidad de muestras, y verificación;
-  - **exportar**: ZIP con WAV de 24 bits.
-- En Laravel:
-  - el trabajo `TransposeSong` (cola «acordes»), `PitchEngine` y `PitchController` (medir, aplicar, cancelar y descargar);
-  - caché `{canción}/tono/{versión}` con las 3 últimas versiones;
-  - las URL de las pistas llevan `?tono=`;
-  - el análisis de acordes recibe `--afinacion` cuando la desviación pasa de ±5 cents (P1–P7).
-- Mezclador: botón **Tono** y panel lateral; los acordes y la tonalidad se muestran transpuestos; las pistas se cambian sin perder la posición; aviso de medio tono abajo.
-- **Prueba real** (canción de 12 min, 6 pistas, +2 semitonos y corrección a 440): 6 min 17 s. Las 7 salidas tienen exactamente 31 639 104 muestras. La verificación tras corregir da −0,8 cents.
+**Versión simplificada (20/12/2026)**, que reemplaza la transposición por pistas con rubberband:
+
+- **Cambio de tono en el navegador**, en tiempo real, sobre la canción completa (después de mezclar las pistas), con el núcleo de SoundTouch (`@soundtouchjs/core` 2.1.1, MPL-2.0) en un AudioWorklet propio:
+  - `realtime-shifter.ts`: etapas en orden fijo y colchón de audio con ajuste mínimo del tempo, así no se corta;
+  - `pitch-processor.ts`: el AudioWorklet;
+  - `pitch-shift.ts` (`PitchStage`): camino directo o SoundTouch, y exportación.
+- **Panel «Tono»** en la página:
+  - −12 a +12 semitonos y ±50 cents, al instante y sin guardar;
+  - **Corregir a 440** con la afinación medida, y **Reset**;
+  - la tonalidad y los acordes se muestran transpuestos, con el aviso de medio tono abajo.
+- **Exportar mezcla** aplica el mismo cambio de tono a la mezcla renderizada y la realinea con una calibración.
+- **Detección de la afinación** (se mantiene):
+  - `tools/afinacion/afinacion.py detectar`;
+  - `TuningDetector`, el trabajo `DetectTuning` (cola «acordes») y `TuningController`;
+  - los acordes reciben `--afinacion` cuando la desviación pasa de ±5 cents.
+- **Se quitó:**
+  - `TransposeSong`, `PitchEngine`, `PitchController`, la caché `tono/` y la descarga en ZIP;
+  - pyrubberband y rubberband;
+  - en la base de datos, las columnas `pitch_*` se reemplazan por `tuning_status`, `tuning_error` y `tuning_pid` (migración `simplify_pitch_to_tuning`).
+- **Demucs se mantiene:** la separación de pistas es del proyecto y los acordes usan las pistas separadas.
 - **Tests:**
-  - 12 de Python (`tools/afinacion/tests`): 440/446 Hz, La +3 ≈ 523,25 Hz, misma longitud, batería, elección de pistas, rango y ZIP;
-  - 12 PHP (`PitchTest`);
-  - 9 JS (`pitch.test.ts`).
-- No probado aún en un navegador.
+  - Python: 4 (`tools/afinacion/tests`);
+  - PHP: 6 (`TuningTest`);
+  - JS: 24 de `pitch-shift.test.ts`, entre ellos:
+    - mover el control durante 12 s con bloques de 128 muestras como el navegador, sin cortes ni saltos;
+    - el retardo se mantiene durante 60 s (la velocidad no cambia);
+    - La +3 = Do con la misma duración;
+    - alineación al exportar.
+- **No probado aún de oído** en un navegador.
 
 ## Problemas conocidos / pendientes
 

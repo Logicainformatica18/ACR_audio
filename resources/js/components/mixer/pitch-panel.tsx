@@ -1,298 +1,226 @@
 import { Button } from '@/components/ui/button';
-import { Checkbox } from '@/components/ui/checkbox';
-import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet';
-import { Switch } from '@/components/ui/switch';
-import { formatCents, formatHz, formatSemitones, halfStepDownHint, pitchBusy, transposeKey, type PitchState } from '@/lib/mixer/pitch';
-import { cn } from '@/lib/utils';
-import { AlertTriangle, Ban, CheckCircle2, Download, LoaderCircle, Minus, Music2, Plus, RotateCcw, Search } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { formatCents, formatHz, formatSemitones, halfStepDownHint, transposeKey, tuningBusy, type TuningState } from '@/lib/mixer/pitch';
+import { clampCents, clampSemitones, MAX_CENTS, MAX_SEMITONES, WARN_SEMITONES } from '@/lib/mixer/pitch-shift';
+import { AlertTriangle, Ban, LoaderCircle, Minus, Music2, Plus, RotateCcw, Search, Target, X } from 'lucide-react';
 
-/** Botón de la barra: "Tono" o "Tono +2 · 440" si hay un cambio activo. */
-export function PitchButton({ state, onClick }: { state: PitchState; onClick: () => void }) {
-    const busy = pitchBusy(state);
-    const active = state.version !== null;
+export interface Pitch {
+    semitones: number;
+    cents: number;
+}
+
+/** Botón de la barra: "Tono" o "Tono +2 · −12 c" si hay un cambio. */
+export function PitchButton({ pitch, open, onClick }: { pitch: Pitch; open: boolean; onClick: () => void }) {
+    const active = pitch.semitones !== 0 || pitch.cents !== 0;
     return (
         <Button
             variant={active ? 'secondary' : 'ghost'}
             size="sm"
             onClick={onClick}
-            title="Afinación (A4 = 440 Hz) y cambio de tono de todas las pistas"
+            aria-expanded={open}
+            title="Cambiar el tono de la canción (sin cambiar la velocidad) y corregir la afinación a 440"
         >
-            {busy ? <LoaderCircle className="animate-spin" /> : <Music2 />}
-            Tono
+            <Music2 /> Tono
             {active && (
                 <span className="font-semibold tabular-nums">
-                    {formatSemitones(state.active_semitones)}
-                    {state.active_fix ? ' · 440' : ''}
+                    {formatSemitones(pitch.semitones)}
+                    {pitch.cents !== 0 && ` · ${pitch.cents > 0 ? '+' : '−'}${Math.abs(pitch.cents)} c`}
                 </span>
             )}
-            {busy && state.progress !== null && <span className="tabular-nums">{state.progress}%</span>}
         </Button>
     );
 }
 
 interface PanelProps {
-    songId: number;
-    open: boolean;
-    onOpenChange: (open: boolean) => void;
-    state: PitchState;
-    /** Nombre visible de cada pista ("vocals" -> "Voz"). */
-    stemLabels: Record<string, string>;
-    /** Tonalidad detectada por el motor de acordes (sin transponer). */
+    pitch: Pitch;
+    onChange: (next: Pitch) => void;
+    tuning: TuningState;
+    /** Tonalidad detectada por el motor de acordes (en el tono original). */
     originalKey: string | null;
     chords: { start: number; end: number; chord: string }[];
-    /** Se están descargando las pistas con el tono nuevo. */
-    swapping: number | null;
-    onApply: (semitones: number, fix: boolean, stems: string[]) => void;
+    /** Se está midiendo para corregir apenas termine. */
+    fixPending: boolean;
+    onFix: () => void;
     onDetect: () => void;
     onCancel: () => void;
+    onClose: () => void;
+    /** El navegador no permite el efecto (sin https ni localhost). */
+    error: string | null;
 }
 
-export function PitchPanel({
-    songId,
-    open,
-    onOpenChange,
-    state,
-    stemLabels,
-    originalKey,
-    chords,
-    swapping,
-    onApply,
-    onDetect,
-    onCancel,
-}: PanelProps) {
-    const busy = pitchBusy(state);
-    const [semitones, setSemitones] = useState(state.semitones);
-    const [fix, setFix] = useState(state.fix);
-    const [stems, setStems] = useState<string[]>(state.stems);
-
-    // Al abrir, el borrador parte de lo último que se pidió.
-    useEffect(() => {
-        if (!open) return;
-        setSemitones(state.semitones);
-        setFix(state.fix);
-        setStems(state.stems);
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [open]);
-
-    const max = state.max_semitones;
-    const tuning = state.tuning;
-    const newKey = transposeKey(originalKey, semitones);
-    const hint = halfStepDownHint(originalKey, chords, tuning);
-    const unchanged = semitones === state.active_semitones && fix === state.active_fix && sameSet(stems, state.stems) && state.version !== null;
-    const isOriginal = semitones === 0 && !fix;
-    const toggleStem = (stem: string, on: boolean) => setStems((prev) => (on ? [...new Set([...prev, stem])] : prev.filter((s) => s !== stem)));
+/**
+ * Controles del tono, en la página (no en una ventana) para poder moverlos
+ * mientras suena: semitonos, ajuste fino en cents, «Corregir a 440» y «Reset».
+ */
+export function PitchPanel({ pitch, onChange, tuning, originalKey, chords, fixPending, onFix, onDetect, onCancel, onClose, error }: PanelProps) {
+    const busy = tuningBusy(tuning);
+    const detected = tuning.detected;
+    const hint = halfStepDownHint(originalKey, chords, detected);
+    const setSemitones = (n: number) => onChange({ ...pitch, semitones: clampSemitones(n) });
+    const setCents = (n: number) => onChange({ ...pitch, cents: clampCents(n) });
+    const isOriginal = pitch.semitones === 0 && pitch.cents === 0;
 
     return (
-        <Sheet open={open} onOpenChange={onOpenChange}>
-            <SheetContent side="right" className="w-full gap-3 overflow-y-auto sm:max-w-md">
-                <SheetHeader className="pb-0">
-                    <SheetTitle>Afinación y tono</SheetTitle>
-                    <SheetDescription>
-                        Cambia la tonalidad de todas las pistas sin cambiar el tempo y corrige la afinación a A4 = 440 Hz, en un solo paso.
-                    </SheetDescription>
-                </SheetHeader>
-
-                <div className="space-y-4 px-4 pb-4 text-sm">
-                    {/* Lo detectado */}
-                    <section className="bg-muted/40 space-y-1 rounded-lg border p-3">
-                        <p>
-                            Tonalidad original: <strong>{originalKey ?? 'sin detectar (detecta los acordes)'}</strong>
-                        </p>
-                        {tuning ? (
-                            <p>
-                                Referencia detectada:{' '}
-                                <strong>
-                                    {formatHz(tuning.hz)}, {formatCents(tuning.cents)}
-                                </strong>{' '}
-                                {tuning.in_tune ? (
-                                    <span className="text-emerald-700 dark:text-emerald-400">· en 440 (±{state.in_tune_cents} cents)</span>
-                                ) : null}
-                                {tuning.confidence !== null && (
-                                    <span className="text-muted-foreground"> · confianza {Math.round(tuning.confidence * 100)} %</span>
-                                )}
-                            </p>
-                        ) : (
-                            <div className="flex flex-wrap items-center gap-2">
-                                <span className="text-muted-foreground">Afinación sin medir.</span>
-                                <Button variant="outline" size="sm" className="h-7" disabled={busy} onClick={onDetect}>
-                                    <Search /> Detectar afinación
-                                </Button>
-                            </div>
-                        )}
-                        {state.version !== null && (
-                            <p>
-                                Sonando ahora: <strong>{formatSemitones(state.active_semitones)} semitonos</strong>
-                                {state.active_fix ? ' corregido a 440' : ''}
-                                {originalKey && <> · {transposeKey(originalKey, state.active_semitones)}</>}
-                                {state.verify_cents !== null && (
-                                    <span
-                                        className={cn(
-                                            'block text-xs',
-                                            Math.abs(state.verify_cents) <= 3
-                                                ? 'text-emerald-700 dark:text-emerald-400'
-                                                : 'text-amber-700 dark:text-amber-400',
-                                        )}
-                                    >
-                                        Verificación tras corregir: {formatCents(state.verify_cents)}
-                                    </span>
-                                )}
-                            </p>
-                        )}
-                    </section>
-
-                    {hint && (
-                        <div className="flex gap-2 rounded-lg border border-amber-300 bg-amber-50 p-3 text-amber-900 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-200">
-                            <AlertTriangle className="mt-0.5 size-4 shrink-0" />
-                            <div className="space-y-1">
-                                <p>
-                                    <strong>Posible afinación medio tono abajo (Eb).</strong> La afinación solo ve ±50 cents: una canción tocada medio
-                                    tono abajo aparece «en 440» pero en otra tonalidad.
-                                </p>
-                                <Button variant="outline" size="sm" className="h-7" disabled={busy} onClick={() => setSemitones(1)}>
-                                    Subir +1 semitono (afinación estándar)
-                                </Button>
-                            </div>
-                        </div>
+        <section aria-label="Tono" className="bg-card space-y-3 rounded-lg border border-l-[5px] border-l-[var(--mx-accent)] p-3 text-sm">
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+                <h2 className="text-base font-semibold">Tono</h2>
+                <span>
+                    Tonalidad: <strong>{originalKey ?? 'sin detectar'}</strong>
+                    {originalKey && pitch.semitones !== 0 && (
+                        <>
+                            {' '}
+                            → <strong>{transposeKey(originalKey, pitch.semitones)}</strong>
+                        </>
                     )}
-
-                    {/* Semitonos */}
-                    <section className="space-y-2">
-                        <p className="font-medium">Semitonos</p>
-                        <div className="flex items-center gap-2">
-                            <Button
-                                variant="outline"
-                                size="icon"
-                                disabled={busy || semitones <= -max}
-                                onClick={() => setSemitones((s) => s - 1)}
-                                aria-label="Bajar un semitono"
-                            >
-                                <Minus />
-                            </Button>
-                            <input
-                                type="range"
-                                min={-max}
-                                max={max}
-                                step={1}
-                                value={semitones}
-                                disabled={busy}
-                                onChange={(e) => setSemitones(Number(e.target.value))}
-                                className="flex-1 accent-[var(--mx-accent)]"
-                                aria-label="Semitonos"
-                            />
-                            <Button
-                                variant="outline"
-                                size="icon"
-                                disabled={busy || semitones >= max}
-                                onClick={() => setSemitones((s) => s + 1)}
-                                aria-label="Subir un semitono"
-                            >
-                                <Plus />
-                            </Button>
-                            <span className="w-10 text-right text-lg font-semibold tabular-nums">{formatSemitones(semitones)}</span>
-                        </div>
-                        {originalKey && semitones !== 0 && (
-                            <p>
-                                Tonalidad nueva: <strong>{newKey}</strong>
-                            </p>
-                        )}
-                        {Math.abs(semitones) > state.warn_semitones && (
-                            <p className="text-amber-700 dark:text-amber-400">
-                                Más de ±{state.warn_semitones} semitonos la calidad baja notablemente, sobre todo en la voz.
-                            </p>
-                        )}
-                    </section>
-
-                    {/* Corrección */}
-                    <label className="flex items-center justify-between gap-3">
-                        <span>
-                            <span className="font-medium">Corregir a 440</span>
-                            <span className="text-muted-foreground block text-xs">
-                                {tuning
-                                    ? tuning.in_tune
-                                        ? `Ya está en 440 (${formatCents(tuning.cents)}); se ajusta igual.`
-                                        : `Se ajusta ${formatCents(-tuning.cents)} junto con los semitonos.`
-                                    : 'Se mide la afinación antes de transponer.'}
-                            </span>
-                        </span>
-                        <Switch checked={fix} onCheckedChange={setFix} disabled={busy} />
-                    </label>
-
-                    {/* Pistas */}
-                    <section className="space-y-1.5">
-                        <p className="font-medium">Pistas que cambian de tono</p>
-                        <div className="grid grid-cols-2 gap-1.5">
-                            {state.available_stems.map((stem) => (
-                                <label key={stem} className="flex items-center gap-2">
-                                    <Checkbox checked={stems.includes(stem)} disabled={busy} onCheckedChange={(v) => toggleStem(stem, v === true)} />
-                                    {stemLabels[stem] ?? stem}
-                                </label>
-                            ))}
-                        </div>
-                        <p className="text-muted-foreground text-xs">
-                            La batería no se transpone por defecto: suena artificial. Las demás quedan sincronizadas.
-                        </p>
-                    </section>
-
-                    {!state.rubberband && (
-                        <p className="text-amber-700 dark:text-amber-400">
-                            No se encuentra rubberband: se usa el respaldo de librosa (peor calidad). Ejecuta instalar.bat.
-                        </p>
-                    )}
-
-                    {/* Estado y acciones */}
-                    {busy ? (
-                        <div className="space-y-2" role="status">
-                            <p className="flex items-center gap-2">
-                                <LoaderCircle className="size-4 animate-spin" />
-                                {state.status === 'pending'
-                                    ? 'En cola… (¿está abierta la ventana «ACORDES» de iniciar.bat?)'
-                                    : state.action === 'detect'
-                                      ? `Midiendo la afinación… ${state.progress ?? 0}%`
-                                      : `Cambiando el tono… ${state.progress ?? 0}%`}
-                            </p>
-                            <div className="bg-muted h-2 overflow-hidden rounded-full">
-                                <div className="h-full bg-[var(--mx-accent)] transition-[width]" style={{ width: `${state.progress ?? 0}%` }} />
-                            </div>
-                            <Button variant="outline" size="sm" onClick={onCancel}>
-                                <Ban /> Cancelar
-                            </Button>
-                        </div>
-                    ) : (
-                        <div className="flex flex-wrap gap-2">
-                            <Button disabled={unchanged || (!isOriginal && stems.length === 0)} onClick={() => onApply(semitones, fix, stems)}>
-                                {isOriginal ? <RotateCcw /> : <CheckCircle2 />}
-                                {isOriginal ? 'Volver al tono original' : 'Aplicar'}
-                            </Button>
-                            {state.version !== null && (
-                                <Button variant="outline" asChild>
-                                    <a href={route('songs.pitch.download', songId)} download>
-                                        <Download /> Descargar WAV
-                                    </a>
-                                </Button>
+                </span>
+                <span>
+                    Referencia:{' '}
+                    {detected ? (
+                        <>
+                            <strong>
+                                {formatHz(detected.hz)}, {formatCents(detected.cents)}
+                            </strong>
+                            {detected.in_tune && <span className="text-emerald-700 dark:text-emerald-400"> · en 440</span>}
+                            {detected.confidence !== null && (
+                                <span className="text-muted-foreground"> · confianza {Math.round(detected.confidence * 100)} %</span>
                             )}
-                        </div>
+                        </>
+                    ) : (
+                        <span className="text-muted-foreground">sin medir</span>
                     )}
-                    {swapping !== null && (
-                        <p className="text-muted-foreground flex items-center gap-2" role="status">
-                            <LoaderCircle className="size-4 animate-spin" /> Cargando las pistas con el tono nuevo… {swapping}%
-                        </p>
-                    )}
-                    {state.status === 'failed' && state.error && (
-                        <p className="text-red-700 dark:text-red-400" role="alert">
-                            Error: {state.error}
-                        </p>
-                    )}
-                    <p className="text-muted-foreground text-xs">
-                        Los acordes y la tonalidad se muestran transpuestos sin volver a analizar. «Descargar WAV» baja un ZIP con la mezcla y cada
-                        pista (por ejemplo «cancion_+2st_440.wav»). Silencios, zonas, corte del final y exportación siguen funcionando igual.
-                    </p>
-                </div>
-            </SheetContent>
-        </Sheet>
-    );
-}
+                </span>
+                <Button variant="ghost" size="icon" className="ml-auto size-7" onClick={onClose} aria-label="Cerrar el panel de tono">
+                    <X />
+                </Button>
+            </div>
 
-function sameSet(a: string[], b: string[]): boolean {
-    return a.length === b.length && a.every((x) => b.includes(x));
+            {hint && (
+                <div className="flex flex-wrap items-center gap-2 rounded-md border border-amber-300 bg-amber-50 px-2.5 py-1.5 text-amber-900 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-200">
+                    <AlertTriangle className="size-4 shrink-0" />
+                    <span className="min-w-0 flex-1">
+                        <strong>Posible afinación medio tono abajo (Eb).</strong> La afinación solo ve ±50 cents: tocada medio tono abajo aparece «en
+                        440» pero en otra tonalidad.
+                    </span>
+                    <Button variant="outline" size="sm" className="h-7" onClick={() => setSemitones(1)}>
+                        +1 semitono
+                    </Button>
+                </div>
+            )}
+
+            <div className="grid gap-3 md:grid-cols-2">
+                <div className="space-y-1">
+                    <div className="flex items-center justify-between">
+                        <label htmlFor="pitch-semitones" className="font-medium">
+                            Semitonos
+                        </label>
+                        <span className="text-lg font-semibold tabular-nums">{formatSemitones(pitch.semitones)}</span>
+                    </div>
+                    <div className="flex items-center gap-2">
+                        <Button
+                            variant="outline"
+                            size="icon"
+                            className="size-8"
+                            disabled={pitch.semitones <= -MAX_SEMITONES}
+                            onClick={() => setSemitones(pitch.semitones - 1)}
+                            aria-label="Bajar un semitono"
+                        >
+                            <Minus />
+                        </Button>
+                        <input
+                            id="pitch-semitones"
+                            type="range"
+                            min={-MAX_SEMITONES}
+                            max={MAX_SEMITONES}
+                            step={1}
+                            value={pitch.semitones}
+                            onChange={(e) => setSemitones(Number(e.target.value))}
+                            onKeyDown={(e) => e.stopPropagation()}
+                            className="flex-1 accent-[var(--mx-accent)]"
+                        />
+                        <Button
+                            variant="outline"
+                            size="icon"
+                            className="size-8"
+                            disabled={pitch.semitones >= MAX_SEMITONES}
+                            onClick={() => setSemitones(pitch.semitones + 1)}
+                            aria-label="Subir un semitono"
+                        >
+                            <Plus />
+                        </Button>
+                    </div>
+                    {Math.abs(pitch.semitones) > WARN_SEMITONES && (
+                        <p className="text-amber-700 dark:text-amber-400">
+                            Más de ±{WARN_SEMITONES} semitonos la calidad baja, sobre todo en la voz.
+                        </p>
+                    )}
+                </div>
+
+                <div className="space-y-1">
+                    <div className="flex items-center justify-between">
+                        <label htmlFor="pitch-cents" className="font-medium">
+                            Ajuste fino
+                        </label>
+                        <span className="text-lg font-semibold tabular-nums">{pitch.cents === 0 ? '0' : formatCents(pitch.cents)}</span>
+                    </div>
+                    <input
+                        id="pitch-cents"
+                        type="range"
+                        min={-MAX_CENTS}
+                        max={MAX_CENTS}
+                        step={1}
+                        value={pitch.cents}
+                        onChange={(e) => setCents(Number(e.target.value))}
+                        onKeyDown={(e) => e.stopPropagation()}
+                        className="h-8 w-full accent-[var(--mx-accent)]"
+                    />
+                </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+                <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={onFix}
+                    disabled={fixPending}
+                    title="Ajusta los cents para que la canción quede en A4 = 440 Hz"
+                >
+                    {fixPending ? <LoaderCircle className="animate-spin" /> : <Target />} Corregir a 440
+                </Button>
+                <Button variant="outline" size="sm" onClick={() => onChange({ semitones: 0, cents: 0 })} disabled={isOriginal}>
+                    <RotateCcw /> Reset
+                </Button>
+                {busy ? (
+                    <>
+                        <span className="text-muted-foreground flex items-center gap-1.5" role="status">
+                            <LoaderCircle className="size-3.5 animate-spin" />
+                            {tuning.status === 'pending'
+                                ? 'Midiendo la afinación: en cola… (¿está abierta la ventana «ACORDES»?)'
+                                : `Midiendo la afinación… ${tuning.progress ?? 0}%`}
+                        </span>
+                        <Button variant="ghost" size="sm" onClick={onCancel}>
+                            <Ban /> Cancelar
+                        </Button>
+                    </>
+                ) : (
+                    <Button variant="ghost" size="sm" onClick={onDetect} title="Volver a medir la afinación de referencia">
+                        <Search /> {detected ? 'Volver a medir' : 'Medir afinación'}
+                    </Button>
+                )}
+            </div>
+
+            {tuning.status === 'failed' && tuning.error && (
+                <p className="text-red-700 dark:text-red-400" role="alert">
+                    No se pudo medir la afinación: {tuning.error}
+                </p>
+            )}
+            {error && (
+                <p className="text-red-700 dark:text-red-400" role="alert">
+                    {error}
+                </p>
+            )}
+            <p className="text-muted-foreground text-xs">
+                Se aplica al instante sobre la canción completa, sin cambiar la velocidad. Los acordes se muestran en el tono nuevo. No se guarda: al
+                volver a abrir la canción suena en su tono original. «Exportar mezcla» incluye el cambio de tono.
+            </p>
+        </section>
+    );
 }

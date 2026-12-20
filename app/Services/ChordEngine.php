@@ -124,7 +124,7 @@ class ChordEngine
     public function process(array $files, int $timeout, bool $cpu = false, ?float $tuningCents = null): Process
     {
         // Afinación conocida y fuera de ±5 cents: la CQT se centra en ella.
-        $tuning = $tuningCents !== null && abs($tuningCents) > (float) config('audio.pitch.in_tune_cents', 5)
+        $tuning = $tuningCents !== null && abs($tuningCents) > (float) config('audio.tuning.in_tune_cents', 5)
             ? ['--afinacion', (string) round($tuningCents, 1)]
             : [];
 

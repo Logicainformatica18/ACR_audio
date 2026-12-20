@@ -7,6 +7,7 @@
 
 import { needsLimiter } from '@/lib/mixer/limiter';
 import { outputBus, type BusClient, type OutputBus } from '@/lib/mixer/output-bus';
+import { PitchStage } from '@/lib/mixer/pitch-shift';
 
 export interface MixTrackState {
     id: number;
@@ -196,6 +197,8 @@ export class MixerEngine implements BusClient {
     private out: GainNode;
     /** Fundido de salida del corte del final (toda la canción, antes de `out`). */
     private tail: GainNode;
+    /** Cambio de tono de la canción completa (SoundTouch), entre `out` y el bus. */
+    private pitchStage: PitchStage;
     private cut: EndCut | null = null;
     /** ¿Alguna pista pasa de 0 dB? Entonces el limitador del bus actúa. */
     boosted = false;
@@ -214,7 +217,7 @@ export class MixerEngine implements BusClient {
         this.bus = outputBus();
         this.ctx = this.bus.ctx;
         this.out = this.ctx.createGain();
-        this.out.connect(this.bus.input);
+        this.pitchStage = new PitchStage(this.ctx, this.out, this.bus.input);
         this.tail = this.ctx.createGain();
         this.tail.connect(this.out);
         this.bus.setMaster(masterVolume);
@@ -229,24 +232,19 @@ export class MixerEngine implements BusClient {
     }
 
     /**
-     * Cambia el audio de pistas ya cargadas (por ejemplo, las transpuestas)
-     * manteniendo la mezcla y la posición: si está sonando, sigue desde el mismo punto.
+     * Cambia el tono de toda la canción en tiempo real, sin cambiar la velocidad
+     * (−12 a +12 semitonos y ±50 cents). `armed`: el panel de tono está abierto
+     * (el efecto queda listo para mover los controles sin cortes).
+     * Devuelve un error si el navegador no lo permite.
      */
-    replaceBuffers(buffers: Map<number, AudioBuffer>): void {
-        const wasPlaying = this.playing;
-        const at = this.now();
-        if (wasPlaying) {
-            this.stopSources();
-            this.playing = false;
-        }
-        for (const [id, buffer] of buffers) {
-            const t = this.tracks.get(id);
-            if (t) t.buffer = buffer;
-        }
-        this.duration = Math.max(0, ...[...this.tracks.values()].map((t) => t.buffer.duration));
-        this.offset = Math.min(at, this.end);
-        if (wasPlaying) void this.play();
-        else this.scheduleGains();
+    async setPitch(semitones: number, cents: number, armed = false): Promise<string | null> {
+        await this.pitchStage.set(semitones, cents, armed, this.playing);
+        return this.pitchStage.error;
+    }
+
+    /** Retardo del audio que se oye por el cambio de tono (para sincronizar el video). */
+    get pitchLatency(): number {
+        return this.pitchStage.latency;
     }
 
     /** Segundos del fundido de salida del corte (0 sin corte). */
@@ -307,6 +305,7 @@ export class MixerEngine implements BusClient {
         if (from !== undefined) this.offset = Math.min(this.end, Math.max(0, from));
         if (this.offset >= this.end - 0.05) this.offset = 0;
         const when = at !== undefined ? Math.max(at, this.ctx.currentTime + 0.01) : this.ctx.currentTime + 0.06;
+        this.pitchStage.restart(); // SoundTouch vacío: no suena nada del punto anterior
         for (const t of this.tracks.values()) {
             if (this.offset < t.buffer.duration) {
                 const src = this.ctx.createBufferSource();
@@ -460,6 +459,7 @@ export class MixerEngine implements BusClient {
         this.playing = false;
         this.onEnded = null;
         this.out.disconnect();
+        this.pitchStage.destroy();
         this.tail.disconnect();
         for (const t of this.tracks.values()) t.gain.disconnect();
         this.tracks.clear();

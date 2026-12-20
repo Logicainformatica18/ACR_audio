@@ -1,50 +1,35 @@
 """
-Afinación y transposición de canciones para ACR Audio.
+Detección de la afinación de referencia (A4) para ACR Audio.
 
 Se ejecuta con el Python del motor de acordes (tools/acordes/.venv: librosa,
-soundfile, soxr y pyrubberband) y escribe por la salida estándar una línea
-JSON por evento, igual que los demás motores:
+soundfile y soxr) y escribe por la salida estándar una línea JSON por evento,
+igual que los demás motores:
 
   {"tipo":"progreso","pct":35}
   {"tipo":"afinacion","cents":12.3,"hz":443.1,"confianza":0.82,"en_440":false,...}
-  {"tipo":"pista","pista":"vocals","semitonos":1.877,"motor":"rubberband"}
-  {"tipo":"verificacion","cents":0.8,"hz":440.2,"ok":true}
   {"tipo":"fin"}
   {"tipo":"error","mensaje":"..."}        (y código de salida 1)
 
 Uso:
   python afinacion.py detectar bass=ruta.flac other=ruta.flac ...
-  python afinacion.py transponer --salida DIR --semitonos 2 --cents 12.3 --corregir
-         --mover vocals,bass,other vocals=ruta.flac drums=ruta.flac ...
-  python afinacion.py exportar --entrada DIR --zip archivo.zip --nombre "cancion_+2st_440"
 
-Notas:
-- La afinación se mide sobre las pistas con notas definidas (bajo, guitarras,
-  piano, otros); nunca sobre la batería ni la voz (la voz desafina y desliza).
-- La transposición y la corrección a 440 se aplican en UN solo paso por pista
-  (semitonos − cents/100), para no degradar el audio con dos procesamientos.
-- Todas las pistas salen con la misma cantidad de muestras que el original y
-  la misma frecuencia de muestreo: quedan sincronizadas.
+La afinación se mide sobre las pistas con notas definidas (bajo, guitarras,
+piano, otros); nunca sobre la batería ni la voz (la voz desafina y desliza).
+El cambio de tono se hace en el navegador, en tiempo real (SoundTouch): el
+mezclador usa los cents detectados para "Corregir a 440".
 """
 
 import argparse
 import json
 import math
 import os
-import shutil
 import sys
 import warnings
-import zipfile
 
 warnings.filterwarnings("ignore")
 
-AQUI = os.path.dirname(os.path.abspath(__file__))
-
 SR_ANALISIS = 22050          # el mismo que el motor de acordes
 EN_440 = 5.0                 # ± cents para considerar la canción "en 440"
-VERIFICACION_OK = 3.0        # ± cents tras corregir
-MAX_SEMITONOS = 12
-AVISO_SEMITONOS = 4          # más allá, la calidad baja notablemente (sobre todo en voces)
 
 # Pistas que se usan para medir la afinación (ni batería ni voz).
 PISTAS_AFINACION = ("bass", "guitar", "guitar_rhythm", "guitar_lead", "piano", "other",
@@ -69,19 +54,6 @@ def emitir(**evento):
 def hz_de(cents):
     """Frecuencia de referencia del La4 para una desviación en cents."""
     return 440.0 * 2 ** (cents / 1200.0)
-
-
-def nombre_version(semitonos, corregir):
-    """'+2st_440', '-3st', '0st_440'."""
-    s = f"{int(semitonos):+d}st" if semitonos else "0st"
-    return s + ("_440" if corregir else "")
-
-
-def desplazamiento_total(semitonos, cents, corregir):
-    """Semitonos pedidos + corrección de afinación (−cents/100), en un solo valor."""
-    if not -MAX_SEMITONOS <= semitonos <= MAX_SEMITONOS:
-        raise ValueError(f"El cambio de tono debe estar entre −{MAX_SEMITONOS} y +{MAX_SEMITONOS} semitonos.")
-    return float(semitonos) - (float(cents) / 100.0 if corregir and cents is not None else 0.0)
 
 
 # ------------------------------------------------------------------ carga
@@ -263,167 +235,6 @@ def detect_tuning(pistas, sr=SR_ANALISIS):
     }
 
 
-# ---------------------------------------------------------- transposición
-
-class _SoundfileFloat:
-    """pyrubberband guarda sus archivos temporales en WAV de 16 bits; así van en float de 32."""
-
-    @staticmethod
-    def write(ruta, datos, sr):
-        import soundfile as sf
-        sf.write(ruta, datos, sr, subtype="FLOAT")
-
-    @staticmethod
-    def read(*args, **kwargs):
-        import soundfile as sf
-        return sf.read(*args, **kwargs)
-
-
-def binario_rubberband():
-    """rubberband de tools/afinacion/bin, RUBBERBAND_BIN o el del sistema (None si no hay)."""
-    candidatos = [os.environ.get("RUBBERBAND_BIN") or "",
-                  os.path.join(AQUI, "bin", "rubberband.exe"),
-                  os.path.join(AQUI, "bin", "rubberband")]
-    for c in candidatos:
-        if c and os.path.isfile(c):
-            return c
-    return shutil.which("rubberband")
-
-
-def pitch_shift(datos, sr, semitonos, voz=False, motor=None):
-    """
-    Cambia la altura sin cambiar el tempo. `datos`: (muestras, canales).
-    Con rubberband: motor R3 (--fine) y, en la voz, conservando formantes.
-    Respaldo: librosa.effects.pitch_shift con 1200 divisiones por octava.
-    Devuelve (audio, motor usado) con la misma cantidad de muestras.
-    """
-    import numpy as np
-
-    n = datos.shape[0]
-    if abs(semitonos) < 1e-4:
-        return datos, "sin cambio"
-
-    rb = motor if motor is not None else binario_rubberband()
-    if rb:
-        import pyrubberband.pyrb as pyrb
-        pyrb.__dict__["__RUBBERBAND_UTIL"] = rb
-        pyrb.sf = _SoundfileFloat
-        opciones = {"--fine": ""}
-        if voz:
-            opciones["--formant"] = ""
-        salida = pyrb.pitch_shift(datos, sr, semitonos, rbargs=opciones)
-        usado = "rubberband"
-    else:
-        import librosa
-        canales = [librosa.effects.pitch_shift(datos[:, c], sr=sr, n_steps=semitonos * 100,
-                                               bins_per_octave=1200, res_type="soxr_hq")
-                   for c in range(datos.shape[1])]
-        salida = np.stack(canales, axis=1)
-        usado = "librosa"
-
-    salida = np.asarray(salida, dtype=np.float32)
-    if salida.ndim == 1:
-        salida = salida[:, None]
-    # Misma longitud exacta que el original (rubberband puede variar unas muestras).
-    if salida.shape[0] < n:
-        salida = np.pad(salida, ((0, n - salida.shape[0]), (0, 0)))
-    return salida[:n], usado
-
-
-def transpose_song(pistas, salida, semitonos=0, fix_tuning=True, cents=0.0,
-                   stems=None, shift_drums=False, al_avanzar=None, al_latir=None):
-    """
-    Transpone y/o corrige la afinación de todas las pistas en un solo paso.
-
-    `pistas`: dict nombre -> ruta. `stems`: pistas a transponer (None = todas
-    menos la batería, salvo shift_drums). Las demás se copian tal cual.
-    Escribe {salida}/{pista}.flac (24 bits) y mezcla.flac, con la misma
-    cantidad de muestras y frecuencia que el original.
-    Devuelve dict con el desplazamiento aplicado y el detalle por pista.
-    """
-    import numpy as np
-    import soundfile as sf
-
-    total = desplazamiento_total(semitonos, cents, fix_tuning)
-    elegidas = set(stems) if stems is not None else {p for p in pistas if p not in NO_TONALES}
-    if shift_drums:
-        elegidas |= {p for p in pistas if p in NO_TONALES}
-    else:
-        elegidas -= set(NO_TONALES)
-
-    os.makedirs(salida, exist_ok=True)
-    nombres = list(pistas)
-    # Todas con la longitud y la frecuencia de la primera.
-    info = sf.info(pistas[nombres[0]])
-    sr_ref, largo = info.samplerate, info.frames
-    rb = binario_rubberband()
-
-    def procesar(nombre):
-        datos, sr = leer(pistas[nombre])
-        if sr != sr_ref:
-            import soxr
-            datos = soxr.resample(datos, sr, sr_ref, quality="VHQ").astype("float32")
-        if datos.shape[0] < largo:
-            datos = np.pad(datos, ((0, largo - datos.shape[0]), (0, 0)))
-        datos = datos[:largo]
-        mover = nombre in elegidas
-        if mover:
-            datos, motor = pitch_shift(datos, sr_ref, total, voz=(nombre == "vocals"), motor=rb or "")
-        else:
-            motor = "sin cambio"
-        sf.write(os.path.join(salida, f"{nombre}.flac"), np.clip(datos, -1, 1), sr_ref, subtype="PCM_24")
-        return {"semitonos": round(total, 3) if mover else 0.0, "motor": motor}
-
-    # rubberband usa un solo núcleo por proceso: las pistas van en paralelo.
-    from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
-    detalle = {}
-    hilos = max(1, min(len(nombres), (os.cpu_count() or 2) - 1, 8))
-    with ThreadPoolExecutor(max_workers=hilos) as pool:
-        tareas = {pool.submit(procesar, n): n for n in nombres}
-        pendientes = set(tareas)
-        while pendientes:
-            hechas, pendientes = wait(pendientes, timeout=5, return_when=FIRST_COMPLETED)
-            if not hechas and al_latir:
-                al_latir()  # sigue trabajando: que no se dé por colgado
-            for tarea in hechas:
-                nombre = tareas[tarea]
-                detalle[nombre] = tarea.result()
-                if al_avanzar:
-                    al_avanzar(nombre, detalle[nombre], len(detalle) / len(nombres))
-
-    # Mezcla de comprobación (y para exportar): todas menos el original.
-    partes = [n for n in nombres if n != "original"] or nombres
-    mezcla = np.zeros((largo, 2), dtype=np.float32)
-    for nombre in partes:
-        datos, _ = leer(os.path.join(salida, f"{nombre}.flac"))
-        mezcla += datos[:, :2] if datos.shape[1] >= 2 else np.repeat(datos, 2, axis=1)
-    pico = float(np.max(np.abs(mezcla))) if mezcla.size else 0.0
-    if pico > 1.0:
-        mezcla = mezcla / pico * 0.98
-    sf.write(os.path.join(salida, "mezcla.flac"), mezcla, sr_ref, subtype="PCM_24")
-
-    return {"semitonos_total": round(total, 4), "muestras": largo, "sr": sr_ref,
-            "pistas": detalle, "elegidas": sorted(elegidas)}
-
-
-def exportar(entrada, zip_destino, nombre):
-    """ZIP con la mezcla y cada pista en WAV de 24 bits: {nombre}.wav y {nombre}_{pista}.wav."""
-    import soundfile as sf
-    archivos = sorted(f for f in os.listdir(entrada) if f.endswith(".flac"))
-    tmp = zip_destino + ".tmp"
-    with zipfile.ZipFile(tmp, "w", compression=zipfile.ZIP_STORED, allowZip64=True) as z:
-        for f in archivos:
-            pista = f[:-5]
-            datos, sr = sf.read(os.path.join(entrada, f), dtype="float32", always_2d=True)
-            wav = os.path.join(os.path.dirname(zip_destino), f"_{pista}.wav")
-            sf.write(wav, datos, sr, subtype="PCM_24")
-            destino = f"{nombre}.wav" if pista == "mezcla" else f"{nombre}_{pista}.wav"
-            z.write(wav, destino)
-            os.unlink(wav)
-    os.replace(tmp, zip_destino)
-    return len(archivos)
-
-
 # -------------------------------------------------------------------- CLI
 
 def _pares(lista):
@@ -440,64 +251,16 @@ def _pares(lista):
 
 
 def main():
-    ap = argparse.ArgumentParser(description="Afinación y transposición (ACR Audio)")
+    ap = argparse.ArgumentParser(description="Afinación de referencia (ACR Audio)")
     sub = ap.add_subparsers(dest="accion", required=True)
-
     d = sub.add_parser("detectar")
     d.add_argument("pistas", nargs="+", help="nombre=ruta")
-
-    t = sub.add_parser("transponer")
-    t.add_argument("pistas", nargs="+", help="nombre=ruta")
-    t.add_argument("--salida", required=True)
-    t.add_argument("--semitonos", type=int, default=0)
-    t.add_argument("--cents", type=float, default=0.0, help="Afinación detectada")
-    t.add_argument("--corregir", action="store_true", help="Corregir a 440")
-    t.add_argument("--mover", default="", help="Pistas a transponer, separadas por comas")
-
-    e = sub.add_parser("exportar")
-    e.add_argument("--entrada", required=True)
-    e.add_argument("--zip", required=True)
-    e.add_argument("--nombre", required=True)
-
     args = ap.parse_args()
+
     emitir(tipo="progreso", pct=1)
-
-    if args.accion == "detectar":
-        pistas = _pares(args.pistas)
-        r = detect_tuning(pistas)
-        emitir(tipo="progreso", pct=100)
-        emitir(tipo="afinacion", **r)
-
-    elif args.accion == "transponer":
-        pistas = _pares(args.pistas)
-        mover = [p for p in args.mover.split(",") if p] if args.mover else None
-        emitir(tipo="motor", rubberband=bool(binario_rubberband()))
-
-        def avance(nombre, det, frac):
-            emitir(tipo="pista", pista=nombre, **det)
-            emitir(tipo="progreso", pct=int(5 + frac * 85))
-
-        r = transpose_song(pistas, args.salida, args.semitonos, args.corregir, args.cents,
-                           stems=mover, shift_drums=bool(mover and "drums" in mover),
-                           al_avanzar=avance, al_latir=lambda: emitir(tipo="latido"))
-        emitir(tipo="resultado", semitonos_total=r["semitonos_total"], muestras=r["muestras"], sr=r["sr"])
-
-        # Verificación: se vuelve a medir sobre las pistas transpuestas.
-        movidas = {p: os.path.join(args.salida, f"{p}.flac") for p in r["elegidas"]
-                   if p in PISTAS_AFINACION}
-        if args.corregir and movidas:
-            try:
-                v = detect_tuning(movidas)
-                emitir(tipo="verificacion", cents=v["cents"], hz=v["hz"],
-                       ok=abs(v["cents"]) <= VERIFICACION_OK)
-            except ValueError:
-                pass
-        emitir(tipo="progreso", pct=100)
-
-    else:
-        n = exportar(args.entrada, args.zip, args.nombre)
-        emitir(tipo="exportado", archivos=n)
-
+    r = detect_tuning(_pares(args.pistas))
+    emitir(tipo="progreso", pct=100)
+    emitir(tipo="afinacion", **r)
     emitir(tipo="fin")
 
 
