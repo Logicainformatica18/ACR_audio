@@ -6,6 +6,7 @@ use App\Http\Controllers\FolderController;
 use App\Http\Controllers\GuitarController;
 use App\Http\Controllers\MixerController;
 use App\Http\Controllers\MixExportController;
+use App\Http\Controllers\PitchController;
 use App\Http\Controllers\SongController;
 use App\Http\Controllers\YoutubeController;
 use Illuminate\Support\Facades\Route;
@@ -85,6 +86,13 @@ Route::middleware('auth')->group(function () {
     Route::get('songs/{song}/guitars', [GuitarController::class, 'show'])->whereNumber('song')->name('songs.guitars.show');
     Route::post('songs/{song}/guitars', [GuitarController::class, 'store'])->whereNumber('song')->name('songs.guitars.store');
     Route::post('songs/{song}/guitars/cancel', [GuitarController::class, 'cancel'])->whereNumber('song')->name('songs.guitars.cancel');
+
+    // Afinación y cambio de tono (desde el mezclador).
+    Route::get('songs/{song}/pitch', [PitchController::class, 'show'])->whereNumber('song')->name('songs.pitch.show');
+    Route::post('songs/{song}/pitch/detect', [PitchController::class, 'detect'])->whereNumber('song')->name('songs.pitch.detect');
+    Route::post('songs/{song}/pitch', [PitchController::class, 'apply'])->whereNumber('song')->name('songs.pitch.apply');
+    Route::post('songs/{song}/pitch/cancel', [PitchController::class, 'cancel'])->whereNumber('song')->name('songs.pitch.cancel');
+    Route::get('songs/{song}/pitch/download', [PitchController::class, 'download'])->whereNumber('song')->name('songs.pitch.download');
     Route::patch('songs/{song}/chords/{chord}', [ChordController::class, 'update'])
         ->whereNumber(['song', 'chord'])
         ->scopeBindings()

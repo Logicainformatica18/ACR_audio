@@ -6,6 +6,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
+use Illuminate\Support\Facades\Storage;
 
 /**
  * Pista separada de una canción (voz, batería, bajo...).
@@ -30,6 +31,25 @@ class Track extends Model
             'size' => 'integer',
             'position' => 'integer',
         ];
+    }
+
+    /**
+     * Si cambian las pistas (se vuelve a separar o se divide la guitarra), las
+     * versiones transpuestas ya no corresponden: se descartan y la canción
+     * vuelve a su tono original hasta que se pida de nuevo.
+     */
+    protected static function booted(): void
+    {
+        $forget = function (Track $track) {
+            $song = Song::withTrashed()->find($track->song_id);
+            if (! $song || ($song->pitch_version === null && ! Storage::disk('audio')->exists($song->directory().'/tono'))) {
+                return;
+            }
+            Song::withTrashed()->whereKey($song->id)->update(['pitch_version' => null, 'pitch_verify_cents' => null]);
+            Storage::disk('audio')->deleteDirectory($song->directory().'/tono');
+        };
+        static::created($forget);
+        static::deleted($forget);
     }
 
     public function song(): BelongsTo

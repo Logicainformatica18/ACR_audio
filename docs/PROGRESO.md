@@ -562,6 +562,25 @@ Y un cuarto fallo, encontrado al probar: **el bucle de `iniciar.bat` nunca reini
 - **Tests:** 6 PHP (`YoutubeVideoTest`) y 6 JS (`video-sync.test.ts`). 184 PHP y 47 JS en total.
 - No probado aún en un navegador ni con una descarga real de video.
 
+## Afinación y cambio de tono ✅
+
+- `tools/afinacion/afinacion.py` usa el Python de acordes, con pyrubberband y rubberband 4.0.0 en `tools/afinacion/bin`. Tiene tres acciones:
+  - **detectar**: `estimate_tuning` y `pyin` sobre notas estables del bajo, las guitarras, el piano y otros;
+  - **transponer**: un solo paso por pista (semitonos − cents/100), rubberband R3 con `--formant` en la voz y respaldo de librosa, pistas en paralelo con la misma cantidad de muestras, y verificación;
+  - **exportar**: ZIP con WAV de 24 bits.
+- En Laravel:
+  - el trabajo `TransposeSong` (cola «acordes»), `PitchEngine` y `PitchController` (medir, aplicar, cancelar y descargar);
+  - caché `{canción}/tono/{versión}` con las 3 últimas versiones;
+  - las URL de las pistas llevan `?tono=`;
+  - el análisis de acordes recibe `--afinacion` cuando la desviación pasa de ±5 cents (P1–P7).
+- Mezclador: botón **Tono** y panel lateral; los acordes y la tonalidad se muestran transpuestos; las pistas se cambian sin perder la posición; aviso de medio tono abajo.
+- **Prueba real** (canción de 12 min, 6 pistas, +2 semitonos y corrección a 440): 6 min 17 s. Las 7 salidas tienen exactamente 31 639 104 muestras. La verificación tras corregir da −0,8 cents.
+- **Tests:**
+  - 12 de Python (`tools/afinacion/tests`): 440/446 Hz, La +3 ≈ 523,25 Hz, misma longitud, batería, elección de pistas, rango y ZIP;
+  - 12 PHP (`PitchTest`);
+  - 9 JS (`pitch.test.ts`).
+- No probado aún en un navegador.
+
 ## Problemas conocidos / pendientes
 
 - **Volumen:**

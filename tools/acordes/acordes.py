@@ -239,6 +239,8 @@ def main():
     ap.add_argument("--modelo", default="btc-large", choices=sorted(MODELOS))
     ap.add_argument("--modelos-dir", default=os.path.join(AQUI, "modelos"))
     ap.add_argument("--cpu", action="store_true", help="No usar la GPU")
+    ap.add_argument("--afinacion", type=float, default=0.0,
+                    help="Desviación de A440 en cents (tools/afinacion): centra los bins de la CQT")
     args = ap.parse_args()
 
     for p in args.pistas:
@@ -265,6 +267,8 @@ def main():
     sys.path.insert(0, AQUI)
     from btc.modelo import CONFIG, cargar, etiquetas
 
+    # Afinación en fracciones de bin de la CQT de BTC (24 por octava: 1 bin = 50 cents).
+    tuning = max(-50.0, min(50.0, args.afinacion)) * CONFIG["bins_per_octave"] / 1200.0
     device = torch.device("cuda" if torch.cuda.is_available() and not args.cpu else "cpu")
     modelo, media, desv = cargar(pesos, large, device)
     nombres_harte = etiquetas(large)
@@ -306,7 +310,8 @@ def main():
                 trozos[j, a - s0:b - s0] = audio[a:b]
         mag = np.abs(librosa.cqt(trozos, sr=sr, n_bins=CONFIG["n_bins"],
                                  bins_per_octave=CONFIG["bins_per_octave"],
-                                 hop_length=CONFIG["hop_length"]))[:, :, :T]
+                                 hop_length=CONFIG["hop_length"],
+                                 tuning=tuning))[:, :, :T]
         return mag, np.log(mag + 1e-6)
 
     def entregar(hasta_cuadro, final):

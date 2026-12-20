@@ -1,0 +1,19 @@
+# Afinación y cambio de tono de ACR Audio (Python 3.12).
+#
+# En ACR Audio NO tiene entorno propio: usa el de tools/acordes (ya trae
+# librosa, soundfile y soxr; pyrubberband está en tools/acordes/requirements.txt).
+# Este archivo sirve para usar afinacion.py por separado:
+#   python -m venv .venv && .venv\Scripts\pip install -r requirements.txt
+#
+# Separación en pistas: ACR Audio ya separa con audio-separator usando los
+# modelos de Demucs (htdemucs / htdemucs_6s, ver tools/separador), y guarda las
+# pistas por canción; afinacion.py trabaja sobre esas pistas. Para separar fuera
+# de ACR Audio, instala también:  demucs==4.0.1
+#
+# Además hace falta el PROGRAMA rubberband (ver README.md). Sin él se usa
+# librosa.effects.pitch_shift (funciona, pero suena peor, sobre todo en voces).
+numpy==2.5.5
+librosa==1.0.1
+soundfile==0.14.0
+soxr==1.1.0
+pyrubberband==0.4.0

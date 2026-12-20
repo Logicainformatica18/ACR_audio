@@ -112,3 +112,9 @@ separador/**/.env
 /tools/separador/modelos/
 /tools/separador/**/__pycache__/
 /tools/separador/**/*.py[cod]
+
+# ===== Afinación y tono: tools/afinacion/ =====
+# rubberband.exe (GPL, breakfastquay.com) se descarga con instalar.bat.
+/tools/afinacion/bin/
+/tools/afinacion/**/__pycache__/
+/tools/afinacion/**/*.py[cod]

@@ -228,6 +228,27 @@ export class MixerEngine implements BusClient {
         this.duration = Math.max(this.duration, buffer.duration);
     }
 
+    /**
+     * Cambia el audio de pistas ya cargadas (por ejemplo, las transpuestas)
+     * manteniendo la mezcla y la posición: si está sonando, sigue desde el mismo punto.
+     */
+    replaceBuffers(buffers: Map<number, AudioBuffer>): void {
+        const wasPlaying = this.playing;
+        const at = this.now();
+        if (wasPlaying) {
+            this.stopSources();
+            this.playing = false;
+        }
+        for (const [id, buffer] of buffers) {
+            const t = this.tracks.get(id);
+            if (t) t.buffer = buffer;
+        }
+        this.duration = Math.max(0, ...[...this.tracks.values()].map((t) => t.buffer.duration));
+        this.offset = Math.min(at, this.end);
+        if (wasPlaying) void this.play();
+        else this.scheduleGains();
+    }
+
     /** Segundos del fundido de salida del corte (0 sin corte). */
     get fadeLength(): number {
         return this.cut?.fade ?? 0;

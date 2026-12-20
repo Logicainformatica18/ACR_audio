@@ -7,6 +7,7 @@ import { activeCut, EndCutControls, EndCutMarker, EndCutShade, type SongEnd } fr
 import { ExportDialog, type ExportProgress, type ExportRequest } from '@/components/mixer/export-dialog';
 import { GuitarSplit, type GuitarInfo } from '@/components/mixer/guitar-split';
 import { MixesPanel, type MixExportFile, type MixSettings, type SavedMix } from '@/components/mixer/mixes-panel';
+import { PitchButton, PitchPanel } from '@/components/mixer/pitch-panel';
 import { ContinuousControls, PlaylistDrawer } from '@/components/mixer/playlist-panel';
 import { TrackLane } from '@/components/mixer/track-lane';
 import { VideoPanel, type SongVideo } from '@/components/mixer/video-panel';
@@ -49,6 +50,7 @@ import {
     type PlanInput,
 } from '@/lib/mixer/export';
 import { SLIDER_MAX, sliderToVolume, volumeLabel, volumeToSlider } from '@/lib/mixer/limiter';
+import { formatSemitones, transposeChord, transposeKey, usePitch, type PitchState } from '@/lib/mixer/pitch';
 import { clamp, fmt, fmtR, parseTime } from '@/lib/mixer/time';
 import { useAutosave, type SaveStatus } from '@/lib/mixer/use-autosave';
 import { useContinuous } from '@/lib/mixer/use-continuous';
@@ -117,6 +119,8 @@ interface Props {
     video: SongVideo | null;
     /** Corte del final (todas las pistas): dónde termina y el fundido de salida. */
     end: SongEnd;
+    /** Afinación detectada y cambio de tono (las URLs de las pistas ya apuntan a la versión que suena). */
+    pitch: PitchState;
 }
 
 let nextKey = 1;
@@ -143,6 +147,7 @@ export default function Mixer({
     playlist,
     video,
     end: savedEnd,
+    pitch: initialPitch,
 }: Props) {
     const breadcrumbs: BreadcrumbItem[] = [
         { title: 'Canciones', href: '/songs' },
@@ -198,6 +203,20 @@ export default function Mixer({
 
     // ----- Acordes -----
     const { chords, analysis, editChord, reanalyze, cancel: cancelChords, pendingSince } = useChords(song.id, initialChords, initialAnalysis);
+    // ----- Tono: con un cambio activo, los acordes y la tonalidad se muestran transpuestos (sin volver a analizar) -----
+    const pitch = usePitch(song.id, initialPitch, Object.fromEntries(tracks.map((t) => [t.id, t.url])));
+    const pitchStateRef = useRef(pitch.state);
+    pitchStateRef.current = pitch.state;
+    /** URL con la que está cargada cada pista en el motor. */
+    const urlsRef = useRef<Record<number, string>>(Object.fromEntries(tracks.map((t) => [t.id, t.url])));
+    const shift = pitch.state.version !== null ? pitch.state.active_semitones : 0;
+    const shownChords = useMemo(() => (shift ? chords.map((c) => ({ ...c, chord: transposeChord(c.chord, shift) })) : chords), [chords, shift]);
+    const shownAnalysis = useMemo(
+        () => (shift && analysis.key ? { ...analysis, key: transposeKey(analysis.key, shift) } : analysis),
+        [analysis, shift],
+    );
+    /** Al corregir un acorde se guarda en el tono original. */
+    const saveChord = useCallback((id: number, name: string) => editChord(id, transposeChord(name.trim(), -shift)), [editChord, shift]);
     // La separación se vigila en vivo: al terminar se recarga sola (antes había que recargar a mano).
     const separation = useSeparationWatch(song.id, song.status);
 
@@ -212,7 +231,7 @@ export default function Mixer({
     const [showSheet, setShowSheet] = useState(readSheetPref);
     const [clock, setClock] = useState(() => Date.now());
     const chordsRef = useRef(chords);
-    chordsRef.current = chords;
+    chordsRef.current = shownChords;
     const chordUI = useRef({
         lastId: -2,
         blocks: new Map<number, HTMLButtonElement>(),
@@ -330,12 +349,13 @@ export default function Mixer({
         try {
             const buf = await loadTrack(
                 engine.ctx,
-                originalTrack.url,
+                pitch.urls[originalTrack.id] ?? originalTrack.url,
                 (loaded, total) =>
                     setLoadProgress((p) => ({ ...p, [originalTrack.id]: Math.round((loaded / (total ?? originalTrack.size ?? loaded)) * 100) })),
                 new AbortController().signal,
             );
             if (engineRef.current !== engine) return;
+            urlsRef.current[originalTrack.id] = pitch.urls[originalTrack.id] ?? originalTrack.url;
             engine.addTrack(originalTrack.id, buf);
             if (!originalTrack.peaks) setEnvelopes((prev) => ({ ...prev, [originalTrack.id]: computeEnvelope(buf, engine.duration) }));
             setLoadedIds((prev) => new Set(prev).add(originalTrack.id));
@@ -702,6 +722,63 @@ export default function Mixer({
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [song.id]);
 
+    // ----- Cambio de tono: al terminar, se cambian las pistas por las transpuestas (sin perder la posición) -----
+    const [pitchOpen, setPitchOpen] = useState(false);
+    const [swapping, setSwapping] = useState<number | null>(null);
+    const loadedRef = useRef(loadedIds);
+    loadedRef.current = loadedIds;
+    const pitchUrls = pitch.urls;
+    useEffect(() => {
+        const engine = engineRef.current;
+        if (!engine || !ready) return;
+        const changed = tracks.filter((t) => loadedRef.current.has(t.id) && pitchUrls[t.id] && pitchUrls[t.id] !== urlsRef.current[t.id]);
+        if (!changed.length) return;
+        let cancelled = false;
+        const abort = new AbortController();
+        (async () => {
+            setSwapping(0);
+            try {
+                const got = new Map<number, AudioBuffer>();
+                for (const [i, t] of changed.entries()) {
+                    const buf = await loadTrack(
+                        engine.ctx,
+                        pitchUrls[t.id],
+                        (loaded, total) => setSwapping(Math.round(((i + loaded / (total ?? t.size ?? loaded)) / changed.length) * 100)),
+                        abort.signal,
+                    );
+                    got.set(t.id, buf);
+                }
+                if (cancelled || engineRef.current !== engine) return;
+                engine.replaceBuffers(got);
+                for (const t of changed) urlsRef.current[t.id] = pitchUrls[t.id];
+                setDuration(engine.duration);
+                updateTimeUI(engine.now());
+                const s = pitchStateRef.current;
+                setMessage(
+                    s.version === null
+                        ? 'Volvió al tono original.'
+                        : `Tono cambiado: ${formatSemitones(s.active_semitones)} semitonos${s.active_fix ? ', corregido a 440' : ''}.`,
+                );
+            } catch (e) {
+                if (!cancelled) setMessage('No se pudieron cargar las pistas con el tono nuevo: ' + (e instanceof Error ? e.message : String(e)));
+            } finally {
+                if (!cancelled) setSwapping(null);
+            }
+        })();
+        return () => {
+            cancelled = true;
+            abort.abort();
+        };
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [pitchUrls, ready]);
+    const applyPitch = async (semitones: number, fix: boolean, chosen: string[]) => {
+        const err = await pitch.apply(semitones, fix, chosen);
+        setMessage(
+            err ?? (semitones === 0 && !fix ? 'Volviendo al tono original…' : 'Cambiando el tono. Puedes seguir usando el mezclador mientras tanto.'),
+        );
+    };
+    const stemLabels = useMemo(() => Object.fromEntries(tracks.map((t) => [t.stem, t.label])), [tracks]);
+
     // ----- Video de YouTube: sigue al reloj del audio -----
     const onVideoElement = useCallback((el: HTMLVideoElement | null) => {
         const engine = engineRef.current;
@@ -979,6 +1056,7 @@ export default function Mixer({
                             silencia la pista y <strong>S</strong> deja sonar solo esa.
                         </p>
                         <div className="ml-auto flex items-center gap-1">
+                            <PitchButton state={pitch.state} onClick={() => setPitchOpen(true)} />
                             {hasStems && originalTrack && (
                                 <Button variant="ghost" size="sm" onClick={() => void toggleOriginal()} aria-pressed={showOriginal}>
                                     {showOriginal ? <EyeOff /> : <Eye />} {showOriginal ? 'Ocultar original' : 'Comparar con el original'}
@@ -991,6 +1069,20 @@ export default function Mixer({
                             </Button>
                         </div>
                     </div>
+
+                    <PitchPanel
+                        songId={song.id}
+                        open={pitchOpen}
+                        onOpenChange={setPitchOpen}
+                        state={pitch.state}
+                        stemLabels={stemLabels}
+                        originalKey={analysis.key}
+                        chords={chords}
+                        swapping={swapping}
+                        onApply={(s, f, st) => void applyPitch(s, f, st)}
+                        onDetect={async () => setMessage((await pitch.detect()) ?? 'Midiendo la afinación…')}
+                        onCancel={async () => setMessage((await pitch.cancel()) ?? 'Se canceló el cambio de tono.')}
+                    />
 
                     <PlaylistDrawer
                         open={listOpen}
@@ -1057,7 +1149,7 @@ export default function Mixer({
                             {/* Acordes, alineados con la línea de tiempo */}
                             <div className="grid grid-cols-1 gap-1 md:grid-cols-[230px_1fr] md:gap-2.5">
                                 <ChordInfo
-                                    analysis={analysis}
+                                    analysis={shownAnalysis}
                                     hasChords={chords.length > 0}
                                     canImprove={song.status === 'ready' && analysis.status === 'ready' && analysis.source === 'original'}
                                     waitingWorker={analysis.status === 'pending' && pendingSince !== null && clock - pendingSince > 8000}
@@ -1071,8 +1163,8 @@ export default function Mixer({
                                 <div className="grid min-w-0 gap-1">
                                     <ChordLane
                                         onDetect={() => void detectChords()}
-                                        chords={chords}
-                                        analysis={analysis}
+                                        chords={shownChords}
+                                        analysis={shownAnalysis}
                                         duration={duration}
                                         frontier={frontier}
                                         onSeek={seek}
@@ -1085,7 +1177,7 @@ export default function Mixer({
                                     />
                                     {(chords.length > 0 || analyzing) && (
                                         <ChordZoom
-                                            chords={chords}
+                                            chords={shownChords}
                                             duration={duration}
                                             frontier={frontier}
                                             onSeek={seek}
@@ -1242,14 +1334,14 @@ export default function Mixer({
                                 <h2 id="hoja" className="text-xl font-semibold">
                                     Hoja de acordes
                                 </h2>
-                                {analysis.key && <span className="text-muted-foreground text-sm">Tonalidad: {analysis.key}</span>}
+                                {shownAnalysis.key && <span className="text-muted-foreground text-sm">Tonalidad: {shownAnalysis.key}</span>}
                                 <Button variant="outline" size="sm" onClick={toggleSheet} aria-expanded={showSheet} className="ml-auto">
                                     <ListMusic /> {showSheet ? 'Ocultar hoja' : 'Mostrar hoja'}
                                 </Button>
                             </div>
                             {showSheet && (
                                 <ChordSheet
-                                    chords={chords}
+                                    chords={shownChords}
                                     analyzing={analyzing}
                                     onSeek={seek}
                                     onEdit={setEditingChord}
@@ -1265,7 +1357,7 @@ export default function Mixer({
                         </section>
                     )}
 
-                    <ChordEditDialog chord={editingChord} onClose={() => setEditingChord(null)} onSave={editChord} />
+                    <ChordEditDialog chord={editingChord} onClose={() => setEditingChord(null)} onSave={saveChord} />
                     <ConfirmDialog
                         open={confirmReanalyze}
                         onOpenChange={setConfirmReanalyze}

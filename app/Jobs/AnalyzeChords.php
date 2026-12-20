@@ -104,7 +104,7 @@ class AnalyzeChords implements ShouldQueue
 
         $timeout = (int) config('audio.chords.timeout');
         $stallAfter = (int) config('audio.chords.stall_timeout', 300);
-        $process = $engine->process($files, $timeout, $useCpu);
+        $process = $engine->process($files, $timeout, $useCpu, $song->tuning_cents);
 
         $state = [
             'buffer' => '',      // trozo de línea aún incompleto

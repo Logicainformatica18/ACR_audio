@@ -419,3 +419,15 @@ Diagnóstico: con «The crush of love» (#46), la separación terminó en 25 s (
 | E2 | No destructivo: el audio no se toca; el motor y la exportación terminan en el corte. Un nodo de ganancia propio (`tail`) hace el fundido, separado del crossfade (`out`) | Se puede mover o quitar cuando quieras; el fundido del corte y el del crossfade se combinan sin pisarse |
 | E3 | Fundido de igual potencia (coseno), 4 s por defecto, de 0 (seco) a 20 s | La misma curva que el crossfade; suena natural y sin bajón brusco |
 | E4 | El final efectivo (`engine.end`) lo usan la posición, el final de la reproducción y `musicBounds`: la reproducción continua cambia de canción en el corte | La siguiente entra donde termina la música que se oye |
+
+## Afinación y cambio de tono (20/12/2026)
+
+| # | Decisión | Por qué |
+|---|----------|---------|
+| P1 | Módulo Python propio (`tools/afinacion/afinacion.py`) llamado desde Laravel como los demás motores (JSON por líneas), con el Python de `tools/acordes` (ya tiene librosa, soundfile y soxr) más pyrubberband | El proyecto es Laravel; no hace falta otro entorno de varios GB |
+| P2 | No se instala Demucs aparte: se transponen las pistas que ya separó audio-separator (htdemucs / htdemucs_6s), guardadas por canción. Sin separar, se transpone el original | Las pistas ya están en caché y separar de nuevo sería repetir el trabajo |
+| P3 | Corrección y semitonos en **un solo procesamiento** por pista (semitonos − cents/100) con rubberband R3 (`--fine`, `--formant` en la voz). pyrubberband escribe sus temporales en float de 32 bits (no en 16). Las pistas van en paralelo | Calidad: una sola pasada y sin perder resolución; rubberband usa un núcleo por proceso |
+| P4 | El resultado no se guarda encima de las pistas: va a una caché por versión (`tono/+2st_440_<huella>`, las 3 últimas) y `pitch_version` dice cuál suena. La huella incluye pistas, afinación y archivos de origen; si cambian las pistas, se descarta | No destructivo, volver atrás es instantáneo y nunca suena una versión vieja tras volver a separar |
+| P5 | Los acordes no se vuelven a analizar: se muestran transpuestos en el navegador y, al corregir uno, se guarda en el tono original | Pedido. Las correcciones a mano sirven para cualquier tono |
+| P6 | Cola «acordes» (procesador, no GPU). La afinación pasa a la CQT del motor de acordes (`tuning=`, en bins de 50 cents) solo si se desvía más de ±5 cents | No frena las separaciones; dentro de ±5 cents no cambia nada del análisis actual |
+| P7 | pyin con la rejilla alineada a A440 (fmin en una nota exacta, pasos de 2 cents) y con el triple de peso que `estimate_tuning` | Con fmin arbitrario, pyin tenía un sesgo de unos 2 cents. Con tonos de prueba el error queda en ≤1,2 cents |

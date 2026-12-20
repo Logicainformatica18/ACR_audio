@@ -273,6 +273,29 @@ if ($Solo -in 'todo', 'acordes') {
         Ok "Acordes listos: torch $t"
         $Resumen.Add("Acordes en tools\acordes (torch $t)")
     }
+
+    # Cambio de tono (tools\afinacion): usa este mismo Python (librosa + pyrubberband,
+    # ya en requirements.txt) y el programa rubberband oficial (GPL, breakfastquay.com).
+    $rb = "$Raiz\tools\afinacion\bin\rubberband.exe"
+    if (Test-Path -LiteralPath $rb) {
+        Ok 'rubberband ya instalado (tools\afinacion\bin)'
+    } else {
+        $zip = Join-Path $env:TEMP 'acr-rubberband.zip'
+        $tmp = Join-Path $env:TEMP 'acr-rubberband'
+        Write-Host '  -> Descargando rubberband 4.0.0 (1,7 MB, breakfastquay.com)'
+        try {
+            Invoke-WebRequest -Uri 'https://breakfastquay.com/files/releases/rubberband-4.0.0-gpl-executable-windows.zip' -OutFile $zip -UseBasicParsing
+            if (Test-Path -LiteralPath $tmp) { Remove-Item -LiteralPath $tmp -Recurse -Force }
+            Expand-Archive -LiteralPath $zip -DestinationPath $tmp -Force
+            New-Item -ItemType Directory -Force -Path "$Raiz\tools\afinacion\bin" | Out-Null
+            Get-ChildItem -LiteralPath $tmp -Recurse -File | Copy-Item -Destination "$Raiz\tools\afinacion\bin" -Force
+            Remove-Item -LiteralPath $zip, $tmp -Recurse -Force
+            Ok 'rubberband instalado en tools\afinacion\bin'
+        } catch {
+            Aviso "No se pudo descargar rubberband ($($_.Exception.Message)). El cambio de tono usará librosa (peor calidad); vuelve a ejecutar instalar.bat más tarde."
+        }
+    }
+    $Resumen.Add('Cambio de tono con rubberband en tools\afinacion\bin')
 }
 
 if ($Solo -in 'todo', 'youtube') {

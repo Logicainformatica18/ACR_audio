@@ -121,8 +121,13 @@ class ChordEngine
      *
      * @param  array<int, string>  $files
      */
-    public function process(array $files, int $timeout, bool $cpu = false): Process
+    public function process(array $files, int $timeout, bool $cpu = false, ?float $tuningCents = null): Process
     {
+        // Afinación conocida y fuera de ±5 cents: la CQT se centra en ella.
+        $tuning = $tuningCents !== null && abs($tuningCents) > (float) config('audio.pitch.in_tune_cents', 5)
+            ? ['--afinacion', (string) round($tuningCents, 1)]
+            : [];
+
         return new Process([
             $this->python(),
             $this->script(),
@@ -130,6 +135,7 @@ class ChordEngine
             '--modelo', $this->model(),
             '--modelos-dir', $this->modelsDir(),
             ...($cpu ? ['--cpu'] : []),
+            ...$tuning,
         ], dirname($this->script()), [
             'PYTHONUNBUFFERED' => '1',
             'PYTHONIOENCODING' => 'utf-8',

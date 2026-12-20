@@ -8,6 +8,7 @@ use App\Jobs\DownloadYoutubeVideo;
 use App\Models\ScheduledSilence;
 use App\Models\Song;
 use App\Models\Track;
+use App\Services\PitchEngine;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -38,6 +39,8 @@ class MixerController extends Controller
             'song' => SongResource::make($song)->resolve(),
             'tracks' => self::tracksPayload($song),
             'end' => self::endPayload($song),
+            // Afinación detectada y cambio de tono (las URLs de las pistas ya apuntan a la versión que suena).
+            'pitch' => $song->pitchState(),
             // Reproducción continua: las canciones de la misma carpeta, en el orden de la lista.
             'playlist' => self::playlist($song),
             // Video de YouTube (solo imagen) sincronizado; null si la canción se subió como archivo.
@@ -67,6 +70,23 @@ class MixerController extends Controller
      *
      * @return array<int, array<string, mixed>>
      */
+    /**
+     * URL del audio de una pista: la transpuesta si la canción tiene un cambio
+     * de tono activo y esa pista lo tiene (?tono=versión), si no la original.
+     */
+    public static function trackUrl(Song $song, Track $track): string
+    {
+        $version = PitchEngine::trackFile($song, $track, $song->pitch_version) ? $song->pitch_version : null;
+
+        return route('songs.tracks.audio', $version ? [$song, $track, 'tono' => $version] : [$song, $track]);
+    }
+
+    /** @return array<int, string> id de pista => URL */
+    public static function trackUrls(Song $song): array
+    {
+        return $song->tracks()->get()->mapWithKeys(fn (Track $t) => [$t->id => self::trackUrl($song, $t)])->all();
+    }
+
     public static function tracksPayload(Song $song): array
     {
         $song->loadMissing(['tracks.setting', 'tracks.silences']);
@@ -80,7 +100,7 @@ class MixerController extends Controller
             'default_label' => $track->defaultLabel(),
             'color' => $track->color(),
             'size' => $track->size,
-            'url' => route('songs.tracks.audio', [$song, $track]),
+            'url' => self::trackUrl($song, $track),
             'peaks' => $track->peaks, // forma de onda precalculada (base64) o null
             'volume' => $track->setting?->volume ?? 1.0,
             'muted' => (bool) ($track->setting?->muted ?? false),
@@ -216,9 +236,13 @@ class MixerController extends Controller
 
         $disk = Storage::disk('audio');
         $path = $track->path(); // {user}/{song}/stems/{stem}.flac (solo ids y nombres del servidor)
+        // ?tono=+2st_440_… -> la pista transpuesta (el nombre se valida con un patrón fijo).
+        if ($request->filled('tono')) {
+            $path = PitchEngine::trackFile($song, $track, (string) $request->query('tono')) ?? abort(404);
+        }
         abort_unless($disk->exists($path), 404);
 
-        $mime = match (strtolower(pathinfo($track->file_name, PATHINFO_EXTENSION))) {
+        $mime = match (strtolower(pathinfo($path, PATHINFO_EXTENSION))) {
             'flac' => 'audio/flac',
             'wav' => 'audio/wav',
             'mp3' => 'audio/mpeg',
@@ -236,7 +260,7 @@ class MixerController extends Controller
         // ?download=1 -> descarga con un nombre legible: "Mi canción - Voz.flac".
         // El título solo se usa en la cabecera (saneado por Symfony), nunca en la ruta del archivo.
         if ($request->boolean('download')) {
-            $ext = pathinfo($track->file_name, PATHINFO_EXTENSION);
+            $ext = pathinfo($path, PATHINFO_EXTENSION);
             $name = self::downloadName($song->title, $track->label(), $ext);
 
             return response()->download($disk->path($path), $name, $headers);
