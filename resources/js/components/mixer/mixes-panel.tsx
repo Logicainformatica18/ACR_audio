@@ -12,6 +12,8 @@ export interface MixSettings {
     silences: { track_id: number; start: number; end: number; kind?: 'silence' | 'zone' }[];
     show_original: boolean;
     range: { start: number; end: number } | null;
+    /** Corte del final (las mezclas antiguas no lo traen). */
+    end?: { at: number; fade: number } | null;
 }
 
 export interface SavedMix {

@@ -121,6 +121,8 @@ class Song extends Model
         return [
             'original_size' => 'integer',
             'duration' => 'float',
+            'end_cut' => 'float',
+            'end_fade' => 'float',
             'queued_at' => 'datetime',
             'started_at' => 'datetime',
             'finished_at' => 'datetime',

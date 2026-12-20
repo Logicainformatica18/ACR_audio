@@ -252,7 +252,7 @@ export function preloadDeck(songId: number, masterVolume: number): Deck {
                 signal: abort.signal,
             });
             if (!res.ok) throw new Error(`HTTP ${res.status}`);
-            const data = (await res.json()) as { song: { title: string }; tracks: DeckTrack[] };
+            const data = (await res.json()) as { song: { title: string }; tracks: DeckTrack[]; end?: { at: number | null; fade: number } };
             deck.title = data.song.title;
             const tracks = initialTracks(data.tracks);
             const buffers = new Map<number, AudioBuffer>();
@@ -264,6 +264,8 @@ export function preloadDeck(songId: number, masterVolume: number): Deck {
             };
             await Promise.all([worker(), worker()]);
             for (const t of tracks) engine.addTrack(t.id, buffers.get(t.id)!);
+            // Corte del final de ESA canción (es suyo, como sus silencios).
+            if (data.end?.at) engine.setEnd({ at: data.end.at, fade: data.end.fade });
             deck.tracks = tracks;
             deck.loadedIds = new Set(tracks.map((t) => t.id));
             deck.silences = tracks.flatMap((t) =>

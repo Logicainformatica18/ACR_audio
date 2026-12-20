@@ -176,7 +176,7 @@ export function useContinuous({ songId, playlist, engineRef, ready, playing, mas
 
     /** Final real de la música de esta canción con la mezcla actual (se calcula poco). */
     const musicBounds = useCallback((engine: MixerEngine) => {
-        const sig = JSON.stringify(engine.mixState());
+        const sig = JSON.stringify([engine.mixState(), engine.end]);
         const c = bounds.current;
         if (c && c.engine === engine && c.sig === sig) return c.b;
         const b = engine.musicBounds();

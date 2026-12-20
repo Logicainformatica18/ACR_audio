@@ -37,6 +37,7 @@ class MixerController extends Controller
         return Inertia::render('songs/mixer', [
             'song' => SongResource::make($song)->resolve(),
             'tracks' => self::tracksPayload($song),
+            'end' => self::endPayload($song),
             // Reproducción continua: las canciones de la misma carpeta, en el orden de la lista.
             'playlist' => self::playlist($song),
             // Video de YouTube (solo imagen) sincronizado; null si la canción se subió como archivo.
@@ -188,7 +189,19 @@ class MixerController extends Controller
         return response()->json([
             'song' => ['id' => $song->id, 'title' => $song->title, 'duration' => $song->duration !== null ? (float) $song->duration : null],
             'tracks' => self::tracksPayload($song),
+            'end' => self::endPayload($song),
         ]);
+    }
+
+    /**
+     * Corte del final de la canción (todas las pistas a la vez): dónde termina
+     * y cuántos segundos dura el fundido de salida. at = null: suena completa.
+     *
+     * @return array{at: ?float, fade: float}
+     */
+    public static function endPayload(Song $song): array
+    {
+        return ['at' => $song->end_cut, 'fade' => $song->end_fade ?? 4.0];
     }
 
     /**
@@ -293,6 +306,13 @@ class MixerController extends Controller
                     'start_seconds' => round((float) $s['start'], 3),
                     'end_seconds' => round((float) $s['end'], 3),
                 ]);
+            }
+
+            if (array_key_exists('end', $data)) {
+                $song->forceFill([
+                    'end_cut' => $data['end']['at'] === null ? null : round((float) $data['end']['at'], 3),
+                    'end_fade' => round((float) $data['end']['fade'], 2),
+                ])->save();
             }
 
             if (array_key_exists('master_volume', $data)) {

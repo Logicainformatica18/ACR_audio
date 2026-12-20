@@ -172,6 +172,9 @@ class MixExportController extends Controller
             'settings.silences.*.end' => ['required', 'numeric', 'gt:settings.silences.*.start', "max:{$max}"],
             'settings.silences.*.kind' => ['sometimes', 'in:silence,zone'],
             'settings.show_original' => ['sometimes', 'boolean'],
+            'settings.end' => ['nullable', 'array'],
+            'settings.end.at' => ['required_with:settings.end', 'numeric', 'min:1', "max:{$max}"],
+            'settings.end.fade' => ['required_with:settings.end', 'numeric', 'between:0,20'],
             'settings.range' => ['nullable', 'array'],
             'settings.range.start' => ['required_with:settings.range', 'numeric', 'min:0', "max:{$max}"],
             'settings.range.end' => ['required_with:settings.range', 'numeric', 'gt:settings.range.start', "max:{$max}"],
@@ -201,6 +204,7 @@ class MixExportController extends Controller
                     'end' => round((float) $x['end'], 3),
                 ], $s['silences'] ?? []),
                 'show_original' => (bool) ($s['show_original'] ?? false),
+                'end' => isset($s['end']) ? ['at' => round((float) $s['end']['at'], 3), 'fade' => round((float) $s['end']['fade'], 2)] : null,
                 'range' => isset($s['range']) ? ['start' => round((float) $s['range']['start'], 3), 'end' => round((float) $s['range']['end'], 3)] : null,
             ];
         }

@@ -17,6 +17,9 @@ class SaveMixerRequest extends FormRequest
 {
     public const MAX_SILENCES = 500;
 
+    /** Fundido de salida más largo para el corte del final (s). */
+    public const MAX_END_FADE = 20;
+
     public function authorize(): bool
     {
         /** @var Song $song */
@@ -47,6 +50,10 @@ class SaveMixerRequest extends FormRequest
             'silences.*.start' => ['required', 'numeric', 'min:0', "max:{$maxTime}"],
             'silences.*.end' => ['required', 'numeric', 'min:0', "max:{$maxTime}"],
             'silences.*.kind' => ['sometimes', Rule::in(ScheduledSilence::KINDS)],
+            // Corte del final (toda la canción): null = suena completa.
+            'end' => ['sometimes', 'array'],
+            'end.at' => ['present_with:end', 'nullable', 'numeric', 'min:1', "max:{$maxTime}"],
+            'end.fade' => ['required_with:end', 'numeric', 'between:0,'.self::MAX_END_FADE],
         ];
     }
 

@@ -29,6 +29,11 @@ Cómo se usa la aplicación una vez instalada. Para instalarla y arrancarla, mir
      - **Zonas encendidas / apagadas** (aparece cuando la pista tiene zonas): las apaga sin borrarlas; la pista suena completa. Se guarda con la mezcla.
      - Silencios y zonas: **arrastra** el centro para moverlos, los **bordes** para cambiar su tamaño, **×** para quitarlos; un clic sin arrastrar salta a ese momento. Entran y salen con un fundido de unos 18 ms (sin clics).
      - Se guardan con la canción, en las mezclas guardadas y en lo que exportas. «Mantener mi mezcla en la siguiente» no las copia.
+   - **Cortar el final** (para canciones demasiado largas): lleva el cabezal a donde quieres que termine y pulsa **✂ Cortar el final aquí** (a la izquierda de la regla de tiempo). Se corta **toda la canción a la vez** (todas las pistas): no se puede cortar una pista sola.
+     - El volumen baja durante los últimos segundos antes del corte (**fundido**, 4 s por defecto; elige de «seco» a 20 s en el selector). Lo que queda después se ve sombreado y no suena.
+     - Ajústalo arrastrando la marca **✂** de la regla, o pon el cabezal en otro punto y haz clic en el tiempo del corte para moverlo ahí. La **×** lo quita (vuelve a sonar completa). El audio original no se toca.
+     - Funciona junto con mute, solo, volúmenes, silencios y zonas. Se guarda con la canción y con las mezclas guardadas, y se respeta al **exportar**. En la **reproducción continua**, la siguiente canción entra en el corte (con su crossfade).
+     - Un clic después del corte lleva al comienzo del fundido, para oír cómo termina.
    - Teclas **1** a **9** para silenciar cada pista e **Inicio** para volver al principio.
 7. **No hay botón de guardar**: todo se guarda solo. Arriba a la derecha verás "Guardando…" y luego "Guardado". La próxima vez que abras la canción estará igual que la dejaste.
 8. El botón **⬇** de cada pista la descarga en FLAC (por ejemplo `Mi canción - Voz.flac`).

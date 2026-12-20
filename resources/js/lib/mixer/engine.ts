@@ -149,6 +149,35 @@ export function soundBounds(channels: Float32Array[], sampleRate: number, thresh
     return { start: first / sampleRate, end: (last + 1) / sampleRate };
 }
 
+/** Corte del final: la canción (todas las pistas) termina en `at`, bajando durante los últimos `fade` s. */
+export interface EndCut {
+    at: number;
+    fade: number;
+}
+
+/**
+ * Fundido de salida del corte del final (igual potencia, como el crossfade),
+ * de la fracción `from` a la `to` (0 = arriba, 1 = en silencio): sirve para
+ * retomarlo a mitad al reproducir o saltar dentro del fundido, o para exportar
+ * un tramo que termina a mitad del fundido.
+ */
+export function fadeOutCurve(from = 0, to = 1, points = 256): Float32Array {
+    const c = new Float32Array(points);
+    for (let i = 0; i < points; i++) {
+        const x = from + ((to - from) * i) / (points - 1);
+        c[i] = Math.cos((x * Math.PI) / 2);
+    }
+    return c;
+}
+
+/**
+ * Dónde termina la canción con el corte: el corte (si está antes del final
+ * real) o el final real. Sin corte o con un corte fuera de rango, el final real.
+ */
+export function cutEnd(duration: number, cut: EndCut | null | undefined): number {
+    return cut && cut.at > 0 ? Math.min(cut.at, duration || cut.at) : duration;
+}
+
 /** Curva de un fundido de igual potencia (sin bajón de volumen a mitad del crossfade). */
 export function equalPowerCurve(kind: 'in' | 'out', points = 256): Float32Array {
     const c = new Float32Array(points);
@@ -165,6 +194,9 @@ export class MixerEngine implements BusClient {
     private bus: OutputBus;
     /** Fundido propio de esta canción (crossfade) antes de entrar al bus. */
     private out: GainNode;
+    /** Fundido de salida del corte del final (toda la canción, antes de `out`). */
+    private tail: GainNode;
+    private cut: EndCut | null = null;
     /** ¿Alguna pista pasa de 0 dB? Entonces el limitador del bus actúa. */
     boosted = false;
     private tracks = new Map<number, EngineTrack>();
@@ -183,21 +215,47 @@ export class MixerEngine implements BusClient {
         this.ctx = this.bus.ctx;
         this.out = this.ctx.createGain();
         this.out.connect(this.bus.input);
+        this.tail = this.ctx.createGain();
+        this.tail.connect(this.out);
         this.bus.setMaster(masterVolume);
         this.bus.add(this);
     }
 
     addTrack(id: number, buffer: AudioBuffer): void {
         const gain = this.ctx.createGain();
-        gain.connect(this.out);
+        gain.connect(this.tail);
         this.tracks.set(id, { id, buffer, gain, src: null });
         this.duration = Math.max(this.duration, buffer.duration);
+    }
+
+    /** Segundos del fundido de salida del corte (0 sin corte). */
+    get fadeLength(): number {
+        return this.cut?.fade ?? 0;
+    }
+
+    /** Donde termina la canción: el corte del final o, sin corte, el final del audio. */
+    get end(): number {
+        return cutEnd(this.duration, this.cut);
+    }
+
+    /**
+     * Corte del final para todas las pistas a la vez (null = suena completa).
+     * Mientras suena, solo reprograma el fundido y el final: no corta el audio.
+     */
+    setEnd(cut: EndCut | null): void {
+        const next = cut && cut.at > 0 ? { at: cut.at, fade: Math.max(0, cut.fade) } : null;
+        if (next?.at === this.cut?.at && next?.fade === this.cut?.fade) return;
+        this.cut = next;
+        if (this.playing) {
+            this.scheduleTail();
+            this.scheduleEnd();
+        }
     }
 
     /** Posición actual en segundos. */
     now(): number {
         if (!this.playing) return this.offset;
-        return Math.min(this.duration, Math.max(0, this.offset + Math.max(0, this.ctx.currentTime - this.startAt)));
+        return Math.min(this.end, Math.max(0, this.offset + Math.max(0, this.ctx.currentTime - this.startAt)));
     }
 
     setMaster(v: number): void {
@@ -225,8 +283,8 @@ export class MixerEngine implements BusClient {
     async play(at?: number, from?: number): Promise<void> {
         if (!this.tracks.size) return;
         await this.ctx.resume();
-        if (from !== undefined) this.offset = Math.min(this.duration, Math.max(0, from));
-        if (this.offset >= this.duration - 0.05) this.offset = 0;
+        if (from !== undefined) this.offset = Math.min(this.end, Math.max(0, from));
+        if (this.offset >= this.end - 0.05) this.offset = 0;
         const when = at !== undefined ? Math.max(at, this.ctx.currentTime + 0.01) : this.ctx.currentTime + 0.06;
         for (const t of this.tracks.values()) {
             if (this.offset < t.buffer.duration) {
@@ -241,8 +299,49 @@ export class MixerEngine implements BusClient {
         this.playing = true;
         this.bus.refresh();
         this.scheduleGains();
+        this.scheduleTail();
+        this.scheduleEnd();
+    }
+
+    /** Se detiene al llegar al final (el corte o el final del audio). */
+    private scheduleEnd(): void {
         window.clearTimeout(this.endTimer);
-        this.endTimer = window.setTimeout(() => this.handleEnd(), (when - this.ctx.currentTime + this.duration - this.offset + 0.1) * 1000);
+        const t = this.timeOf(this.end);
+        if (t === null) return;
+        this.endTimer = window.setTimeout(() => this.handleEnd(), (t - this.ctx.currentTime + 0.1) * 1000);
+    }
+
+    /**
+     * Fundido de salida del corte: volumen completo hasta `at − fade` y de ahí
+     * a 0 en `at` (retomado a mitad si se empieza dentro). Sin corte, 1.
+     */
+    private scheduleTail(): void {
+        const g = this.tail.gain;
+        const n = this.ctx.currentTime;
+        try {
+            g.cancelScheduledValues(0);
+            g.setValueAtTime(1, n);
+            if (!this.playing || !this.cut) return;
+            const end = this.end;
+            const fade = Math.min(this.cut.fade, end);
+            const t0 = Math.max(n + 0.01, this.startAt);
+            const p0 = this.offset + (t0 - this.startAt);
+            if (p0 >= end) return;
+            if (fade <= 0.01) {
+                g.setValueAtTime(0, this.startAt + (end - this.offset)); // corte seco
+                return;
+            }
+            const fadeStart = end - fade;
+            if (p0 < fadeStart) {
+                g.setValueCurveAtTime(fadeOutCurve(0), this.startAt + (fadeStart - this.offset), fade);
+            } else {
+                const x = (p0 - fadeStart) / fade;
+                g.setValueAtTime(Math.cos((x * Math.PI) / 2), n);
+                g.setValueCurveAtTime(fadeOutCurve(x), t0, Math.max(0.02, end - p0));
+            }
+        } catch {
+            g.value = 1;
+        }
     }
 
     pause(): void {
@@ -252,6 +351,7 @@ export class MixerEngine implements BusClient {
         this.bus.refresh();
         window.clearTimeout(this.endTimer);
         this.scheduleGains();
+        this.scheduleTail();
     }
 
     /** Momento (reloj del AudioContext) en que sonará la posición `pos`; null si está en pausa. */
@@ -310,12 +410,12 @@ export class MixerEngine implements BusClient {
             start = Math.min(start, b.start);
             end = Math.max(end, b.end);
         }
-        if (!Number.isFinite(start) || end <= start) return { start: 0, end: this.duration };
-        return { start: Math.min(start, MAX_LEAD_TRIM), end: Math.min(end, this.duration) };
+        if (!Number.isFinite(start) || end <= start) return { start: 0, end: this.end };
+        return { start: Math.min(start, MAX_LEAD_TRIM, this.end), end: Math.min(end, this.end) };
     }
 
     seek(t: number): void {
-        t = Math.min(this.duration, Math.max(0, t));
+        t = Math.min(this.end, Math.max(0, t));
         if (this.playing) {
             this.stopSources();
             this.playing = false;
@@ -339,6 +439,7 @@ export class MixerEngine implements BusClient {
         this.playing = false;
         this.onEnded = null;
         this.out.disconnect();
+        this.tail.disconnect();
         for (const t of this.tracks.values()) t.gain.disconnect();
         this.tracks.clear();
         this.bus.remove(this);
@@ -346,9 +447,9 @@ export class MixerEngine implements BusClient {
 
     private handleEnd(): void {
         if (!this.playing) return;
-        if (this.now() >= this.duration - 0.05) {
+        if (this.now() >= this.end - 0.05) {
             this.pause();
-            this.offset = this.duration;
+            this.offset = this.end;
             this.onEnded?.();
         }
     }

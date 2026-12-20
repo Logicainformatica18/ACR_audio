@@ -25,6 +25,8 @@ interface Props {
     headRef: (el: HTMLDivElement | null) => void;
     /** % de descarga mientras el audio aún no está listo (la onda ya se ve); null = listo. */
     loading?: number | null;
+    /** Capa encima de la onda (p. ej. el corte del final de la canción). */
+    overlay?: React.ReactNode;
 }
 
 const pct = (t: number, d: number) => (d ? clamp(t / d, 0, 1) * 100 : 0) + '%';
@@ -54,6 +56,7 @@ export function TrackLane({
     onZonesOffChange,
     headRef,
     loading = null,
+    overlay = null,
 }: Props) {
     const laneRef = useRef<HTMLDivElement>(null);
     const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -242,6 +245,7 @@ export function TrackLane({
                     style={{ left: pct(ghost.a, duration), width: width(ghost.a, ghost.b, duration) }}
                 />
             )}
+            {overlay}
             <div ref={headRef} className="pointer-events-none absolute inset-y-0 left-0 -ml-px w-0.5 bg-[var(--mx-accent)]" />
             {/* Modo de la pista y, si tiene zonas, el interruptor para apagarlas sin borrarlas. */}
             <div

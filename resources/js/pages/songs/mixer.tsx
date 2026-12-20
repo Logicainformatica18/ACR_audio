@@ -3,6 +3,7 @@ import { InlineEdit } from '@/components/inline-edit';
 import { ChordEditDialog } from '@/components/mixer/chord-edit-dialog';
 import { ChordLane, ChordZoom } from '@/components/mixer/chord-lane';
 import { ChordSheet } from '@/components/mixer/chord-sheet';
+import { activeCut, EndCutControls, EndCutMarker, EndCutShade, type SongEnd } from '@/components/mixer/end-cut';
 import { ExportDialog, type ExportProgress, type ExportRequest } from '@/components/mixer/export-dialog';
 import { GuitarSplit, type GuitarInfo } from '@/components/mixer/guitar-split';
 import { MixesPanel, type MixExportFile, type MixSettings, type SavedMix } from '@/components/mixer/mixes-panel';
@@ -30,6 +31,7 @@ import {
     isZone,
     loadTrack,
     MixerEngine,
+    type EndCut,
     type MixTrackState,
     type RegionKind,
     type Silence,
@@ -72,6 +74,7 @@ import {
     Pause,
     Play,
     RefreshCw,
+    Scissors,
     SkipBack,
     SkipForward,
     Sparkles,
@@ -112,6 +115,8 @@ interface Props {
     playlist: PlaylistItem[];
     /** Video de YouTube sincronizado (null si la canción se subió como archivo). */
     video: SongVideo | null;
+    /** Corte del final (todas las pistas): dónde termina y el fundido de salida. */
+    end: SongEnd;
 }
 
 let nextKey = 1;
@@ -137,6 +142,7 @@ export default function Mixer({
     guitar,
     playlist,
     video,
+    end: savedEnd,
 }: Props) {
     const breadcrumbs: BreadcrumbItem[] = [
         { title: 'Canciones', href: '/songs' },
@@ -159,6 +165,7 @@ export default function Mixer({
         tracks.flatMap((t) => t.silences.map((s) => ({ key: nextKey++, trackId: t.id, start: s.start, end: s.end, kind: s.kind ?? 'silence' }))),
     );
     const [master, setMaster] = useState(preferences.master_volume);
+    const [songEnd, setSongEnd] = useState<SongEnd>(savedEnd ?? { at: null, fade: 4 });
 
     // ----- Carga y reproducción -----
     const engineRef = useRef<MixerEngine | null>(null);
@@ -281,8 +288,9 @@ export default function Mixer({
             master_volume: master,
             tracks: mix.map(trackPayload),
             silences: silences.map(regionPayload),
+            end: songEnd,
         }),
-        [mix, silences, master],
+        [mix, silences, master, songEnd],
     );
     const { status: saveStatus, retry: retrySave } = useAutosave(route('songs.mixer.save', song.id), payload, true);
 
@@ -361,6 +369,7 @@ export default function Mixer({
         silences?: Silence[];
         master?: number;
         visible?: Set<number>;
+        end?: EndCut | null;
     }): PlanInput => ({
         tracks: exportTracks,
         mix: over?.mix ?? mix,
@@ -369,6 +378,7 @@ export default function Mixer({
         master: over?.master ?? master,
         duration,
         range: over && 'range' in over ? (over.range ?? null) : exportRange,
+        end: over && 'end' in over ? (over.end ?? null) : activeCut(songEnd, duration),
     });
 
     /** Renderiza lo que suena, lo sube como WAV y el servidor lo codifica; la descarga empieza sola. */
@@ -377,6 +387,7 @@ export default function Mixer({
         if (!engine || !ready) return;
         const plan = buildMixPlan(planInput({ mix: over?.mix, range: req.range }));
         if (!plan.tracks.length) return void toast.error('No suena ninguna pista: activa alguna antes de exportar.');
+        if (plan.end - plan.start < 0.5) return void toast.error('El tramo queda después del corte del final: elige uno anterior o quita el corte.');
         const buffers = new Map<number, AudioBuffer>();
         for (const t of plan.tracks) {
             const b = engine.buffer(t.id);
@@ -472,6 +483,7 @@ export default function Mixer({
         tracks: mix.map(trackPayload),
         silences: silences.map(regionPayload),
         show_original: showOriginal,
+        end: activeCut(songEnd, duration),
         range: exportRange,
     });
 
@@ -491,6 +503,7 @@ export default function Mixer({
         if (nSil) parts.push(`${nSil} silencio${nSil > 1 ? 's' : ''}`);
         if (nZones) parts.push(`${nZones} zona${nZones > 1 ? 's' : ''} activa${nZones > 1 ? 's' : ''}`);
         if (s.range) parts.push(`tramo ${fmt(s.range.start)}–${fmt(s.range.end)}`);
+        if (s.end) parts.push(`termina en ${fmt(s.end.at)}${s.end.fade ? ` (fundido ${s.end.fade} s)` : ''}`);
         const boosted = s.tracks.filter((t) => t.volume > 1.0005).length;
         if (boosted) parts.push(`refuerzo en ${boosted} pista${boosted > 1 ? 's' : ''}`);
         parts.push(`volumen general ${Math.round(s.master * 100)} %`);
@@ -532,6 +545,7 @@ export default function Mixer({
         setMaster(s.master);
         if (originalTrack && s.show_original !== showOriginal) void setOriginalVisible(s.show_original);
         setExportRange(s.range);
+        if ('end' in s) setSongEnd(s.end ? { at: s.end.at, fade: s.end.fade } : { at: null, fade: songEnd.fade });
         setExportMixId(m.id);
         setMessage(`Mezcla «${m.name}» cargada.`);
         return s;
@@ -730,6 +744,25 @@ export default function Mixer({
         updateTimeUI(engine.now());
     }, [mix, silences, ready, updateTimeUI, loadedIds, visibleIds]);
 
+    // Corte del final: todas las pistas terminan ahí (con su fundido).
+    const cut = activeCut(songEnd, duration);
+    const cutAt = cut?.at ?? null;
+    const cutFade = cut?.fade ?? 0;
+    useEffect(() => {
+        const engine = engineRef.current;
+        if (!engine || !ready) return;
+        engine.setEnd(cutAt === null ? null : { at: cutAt, fade: cutFade });
+        updateTimeUI(engine.now());
+    }, [cutAt, cutFade, ready, updateTimeUI]);
+    const changeEnd = (next: SongEnd) => {
+        setSongEnd(next);
+        setMessage(
+            next.at === null
+                ? 'Corte quitado: la canción suena completa.'
+                : `La canción (todas las pistas) termina en ${fmtR(next.at)}${next.fade ? `, bajando el volumen los últimos ${next.fade} s` : ' (corte seco)'}. Arrastra la marca ✂ de la regla para ajustarlo.`,
+        );
+    };
+
     const shownMix = mix.filter((t) => visibleIds.has(t.id));
 
     useEffect(() => {
@@ -768,6 +801,8 @@ export default function Mixer({
             const engine = engineRef.current;
             if (!engine) return;
             cancelTransition(false);
+            // Después del corte no suena nada: va al principio del fundido para oír cómo termina.
+            if (engine.end < engine.duration && t >= engine.end - 0.05) t = Math.max(0, engine.end - Math.max(engine.fadeLength, 3));
             engine.seek(t);
             updateTimeUI(engine.now());
         },
@@ -876,7 +911,14 @@ export default function Mixer({
                             <SkipForward />
                         </Button>
                         <div className="text-2xl font-semibold tabular-nums">
-                            <span ref={timeRef}>0:00</span> <span className="text-muted-foreground text-lg font-medium">/ {fmt(duration)}</span>
+                            <span ref={timeRef}>0:00</span>{' '}
+                            <span
+                                className="text-muted-foreground text-lg font-medium"
+                                title={cut ? `Cortada: el audio dura ${fmt(duration)}` : undefined}
+                            >
+                                / {fmt(cut ? cut.at : duration)}
+                                {cut && <Scissors className="ml-1 inline size-4 align-baseline text-amber-600" aria-label="con corte del final" />}
+                            </span>
                         </div>
                         {(chords.length > 0 || analyzing) && (
                             <div className="flex min-w-[9rem] items-baseline gap-2" title="Acorde que suena ahora y el siguiente">
@@ -1000,8 +1042,16 @@ export default function Mixer({
                         <div className="grid min-w-0 flex-1 gap-1.5" aria-busy={!ready}>
                             {/* Regla de tiempo */}
                             <div className="grid grid-cols-1 gap-2.5 md:grid-cols-[230px_1fr]">
-                                <div className="hidden md:block" />
-                                <Ruler duration={duration} onSeek={seek} headRef={(el) => setHead('ruler', el)} />
+                                <EndCutControls
+                                    end={songEnd}
+                                    duration={duration}
+                                    disabled={!ready}
+                                    now={() => engineRef.current?.now() ?? 0}
+                                    onChange={changeEnd}
+                                />
+                                <Ruler duration={duration} onSeek={seek} headRef={(el) => setHead('ruler', el)}>
+                                    {cut && <EndCutMarker cut={cut} duration={duration} onMove={(at) => changeEnd({ at, fade: songEnd.fade })} />}
+                                </Ruler>
                             </div>
 
                             {/* Acordes, alineados con la línea de tiempo */}
@@ -1173,6 +1223,7 @@ export default function Mixer({
                                                     );
                                                 }}
                                                 headRef={(el) => setHead(`t${t.id}`, el)}
+                                                overlay={<EndCutShade cut={cut} duration={duration} />}
                                             />
                                         ) : (
                                             <div className="text-muted-foreground grid min-h-[60px] place-items-center rounded-md bg-[var(--mx-lane)] text-sm lg:min-h-[64px]">
@@ -1447,7 +1498,17 @@ function SaveIndicator({ status, onRetry }: { status: SaveStatus; onRetry: () =>
     );
 }
 
-function Ruler({ duration, onSeek, headRef }: { duration: number; onSeek: (t: number) => void; headRef: (el: HTMLDivElement | null) => void }) {
+function Ruler({
+    duration,
+    onSeek,
+    headRef,
+    children,
+}: {
+    duration: number;
+    onSeek: (t: number) => void;
+    headRef: (el: HTMLDivElement | null) => void;
+    children?: React.ReactNode;
+}) {
     const ref = useRef<HTMLDivElement>(null);
     const [width, setWidth] = useState(0);
 
@@ -1483,6 +1544,7 @@ function Ruler({ duration, onSeek, headRef }: { duration: number; onSeek: (t: nu
                     {fmt(t)}
                 </span>
             ))}
+            {children}
             <div ref={headRef} className="pointer-events-none absolute inset-y-0 left-0 -ml-px w-0.5 bg-[var(--mx-accent)]" />
         </div>
     );

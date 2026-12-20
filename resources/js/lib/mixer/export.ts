@@ -7,7 +7,7 @@
  * setTargetAtTime(constante SILENCE_TAU). Así suena igual que en el mezclador.
  * Con refuerzo (+dB) se limita el pico real a -1 dBTP (applyBoostLimiter).
  */
-import { effectiveSilences, isAudible, SILENCE_TAU, type MixTrackState, type Silence } from '@/lib/mixer/engine';
+import { cutEnd, effectiveSilences, fadeOutCurve, isAudible, SILENCE_TAU, type EndCut, type MixTrackState, type Silence } from '@/lib/mixer/engine';
 import { limitTruePeak, needsLimiter } from '@/lib/mixer/limiter';
 
 export type ExportFormat = 'wav' | 'flac' | 'mp3';
@@ -30,6 +30,8 @@ export interface PlanInput {
     duration: number;
     /** Tramo a exportar; null = canción completa. */
     range: { start: number; end: number } | null;
+    /** Corte del final (todas las pistas): el archivo termina ahí, con su fundido. */
+    end?: EndCut | null;
 }
 
 export interface PlanTrack {
@@ -46,6 +48,11 @@ export interface MixPlan {
     end: number;
     /** Alguna pista suena por encima de 0 dB: al renderizar se aplica el limitador de pico real. */
     limit: boolean;
+    /**
+     * Fundido de salida del corte del final dentro del tramo (s, relativos al
+     * inicio del tramo); `from`/`to` = fracción del fundido al empezar y al terminar. null = sin fundido.
+     */
+    fade: { start: number; end: number; from: number; to: number } | null;
 }
 
 /**
@@ -53,8 +60,9 @@ export interface MixPlan {
  * cada una con su volumen y sus silencios recortados al tramo elegido.
  */
 export function buildMixPlan(input: PlanInput): MixPlan {
-    const start = Math.max(0, Math.min(input.range?.start ?? 0, input.duration));
-    const end = Math.max(start, Math.min(input.range?.end ?? input.duration, input.duration));
+    const songEnd = cutEnd(input.duration, input.end);
+    const start = Math.max(0, Math.min(input.range?.start ?? 0, songEnd));
+    const end = Math.max(start, Math.min(input.range?.end ?? songEnd, songEnd));
     const candidates = input.mix.filter((t) => input.visibleIds.has(t.id));
     const anySolo = candidates.some((t) => t.solo);
 
@@ -68,7 +76,18 @@ export function buildMixPlan(input: PlanInput): MixPlan {
                 .filter((r) => r.end - r.start > 0.001),
         }));
 
-    return { tracks, master: input.master, start, end, limit: needsLimiter(tracks.map((t) => t.volume)) };
+    // El fundido del corte, en la parte que cae dentro del tramo.
+    let fade: MixPlan['fade'] = null;
+    if (input.end && input.end.at > 0 && input.end.fade > 0.01) {
+        const len = Math.min(input.end.fade, songEnd);
+        const fadeStart = songEnd - len;
+        const a = Math.max(fadeStart, start);
+        if (end - a > 0.01) {
+            fade = { start: a - start, end: end - start, from: (a - fadeStart) / len, to: (end - fadeStart) / len };
+        }
+    }
+
+    return { tracks, master: input.master, start, end, limit: needsLimiter(tracks.map((t) => t.volume)), fade };
 }
 
 const lowerFirst = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
@@ -179,6 +198,12 @@ export async function renderMix(
     const master = ctx.createGain();
     master.gain.value = plan.master;
     master.connect(ctx.destination);
+    // Corte del final: el mismo fundido de igual potencia que el reproductor.
+    if (plan.fade && plan.fade.end - plan.fade.start > 0.01) {
+        const curve = fadeOutCurve(plan.fade.from, plan.fade.to).map((v) => v * plan.master);
+        if (plan.fade.start > 0) master.gain.setValueAtTime(plan.master, 0);
+        master.gain.setValueCurveAtTime(curve, plan.fade.start, plan.fade.end - plan.fade.start);
+    }
 
     for (const t of plan.tracks) {
         const buffer = buffers.get(t.id);

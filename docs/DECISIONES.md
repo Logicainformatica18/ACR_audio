@@ -410,3 +410,12 @@ Diagnóstico: con «The crush of love» (#46), la separación terminó en 25 s (
 | Z3 | El modo solo decide qué crea el arrastre (Shift: lo otro); las zonas que existan se aplican siempre, salvo con «Zonas apagadas» | Pedido. Apagar sin borrar sirve para comparar |
 | Z4 | Silencios y zonas se mueven (centro) y se redimensionan (bordes, mínimo 0,1 s); un clic sin arrastrar salta a ese momento | Pedido: antes los silencios solo se creaban y borraban |
 | Z5 | Clic sobre el video = reproducir/pausar tras 250 ms; dos clics en ese tiempo = pantalla completa sin tocar la reproducción. En el video flotante, mover más de 5 px es arrastrar y no reproduce | Pedido. El doble clic no para y arranca el audio |
+
+## Corte del final de la canción (19/12/2026)
+
+| # | Decisión | Por qué |
+|---|----------|---------|
+| E1 | Un solo corte por canción (`songs.end_cut`, `songs.end_fade`), para todas las pistas a la vez; no hay corte por pista | Pedido: «cortadas en grupo». Así las pistas nunca quedan desparejas |
+| E2 | No destructivo: el audio no se toca; el motor y la exportación terminan en el corte. Un nodo de ganancia propio (`tail`) hace el fundido, separado del crossfade (`out`) | Se puede mover o quitar cuando quieras; el fundido del corte y el del crossfade se combinan sin pisarse |
+| E3 | Fundido de igual potencia (coseno), 4 s por defecto, de 0 (seco) a 20 s | La misma curva que el crossfade; suena natural y sin bajón brusco |
+| E4 | El final efectivo (`engine.end`) lo usan la posición, el final de la reproducción y `musicBounds`: la reproducción continua cambia de canción en el corte | La siguiente entra donde termina la música que se oye |
